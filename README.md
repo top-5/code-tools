@@ -18,6 +18,14 @@ npx skills add top-5/grok-build-cdp
 The skill lands in your agent's skills folder as `grok-build-cdp`. Ask the agent to "enable CDP in Grok Build
 and verify the agent screen", or run the script yourself.
 
+## Send a message
+
+With CDP on, the second skill grok-build-send types into the visible chat and presses Send:
+
+```bash
+node skills/grok-build-send/scripts/grok-build-send.mjs send "your message" --new-chat
+```
+
 ## Use without an agent
 
 Node >= 22, no dependencies.
