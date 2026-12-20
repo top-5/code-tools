@@ -1,40 +1,41 @@
 # grok-build-cdp
 
-Re-enable Chrome DevTools Protocol (CDP) in the Grok Build desktop app on Windows and Linux, and verify that
-the agent screen is reachable through it.
+Skills for scripting the Grok Build desktop app: open Chrome DevTools Protocol (CDP), check the agent screen,
+send a message through the window, and talk to the agent host daemon directly.
 
-Grok Build (the Cursor app) ships Chromium's CDP, but the release build refuses `--remote-debugging-port`:
-the Electron fuse `EnableNodeCliInspectArguments` is off, so the app exits with "Release builds don't allow
-debugger switches", and even with the port open the app hides it from its own windows unless it is a
-`cursor-dev` build. This repo patches `resources/app/out/main.js` so every plain launch listens on
-`127.0.0.1:9334`, then runs a read-only drill over CDP.
+## Skills
 
-## Install the skill
+| Skill | What it does | Needs |
+|---|---|---|
+| [`grok-build-cdp`](skills/grok-build-cdp/SKILL.md) | Patches the installed app so every plain launch listens for CDP on `127.0.0.1:9334`, then runs a read-only drill proving the agent screen (composer, prompt editor, transcript) is reachable. Windows and Linux. | nothing |
+| [`grok-build-send`](skills/grok-build-send/SKILL.md) | Types a message into the chat on screen and presses Send over CDP, even when the window is unfocused. Refuses to overwrite a draft or click while generating, and confirms the new user row. | CDP |
+| [`grok-build-agent-host`](skills/grok-build-agent-host/SKILL.md) | Talks to the agent host daemon over its local socket: list sessions, watch turns, send a message to any session by id, interrupt a turn. No window needed. | the app running |
+
+## Install
 
 ```bash
 npx skills add top-5/grok-build-cdp
 ```
 
-The skill lands in your agent's skills folder as `grok-build-cdp`. Ask the agent to "enable CDP in Grok Build
-and verify the agent screen", or run the script yourself.
-
-## Send a message
-
-With CDP on, the second skill grok-build-send types into the visible chat and presses Send:
-
-```bash
-node skills/grok-build-send/scripts/grok-build-send.mjs send "your message" --new-chat
-```
+All three skills are installed. Ask the agent, for example, to "enable CDP in Grok Build and verify the agent
+screen", "send this message to the Grok Build chat", or "list Grok Build sessions and watch their turns".
 
 ## Use without an agent
 
 Node >= 22, no dependencies.
 
 ```bash
+# 1. CDP
 node skills/grok-build-cdp/scripts/grok-build-cdp.mjs patch    # backup kept; idempotent
 # quit Grok Build completely and start it again
 node skills/grok-build-cdp/scripts/grok-build-cdp.mjs verify   # the drill
-node skills/grok-build-cdp/scripts/grok-build-cdp.mjs drill    # patch + throwaway-profile launch + verify
+
+# 2. send through the window
+node skills/grok-build-send/scripts/grok-build-send.mjs send "your message" --new-chat
+
+# 3. agent host daemon
+node skills/grok-build-agent-host/scripts/grok-build-agent-host.mjs drill
+node skills/grok-build-agent-host/scripts/grok-build-agent-host.mjs sessions --all
 ```
 
 `verify` on a signed-in Windows 3.35.4 window:
@@ -51,17 +52,20 @@ RESULT: PASS (5/5)
 
 On Linux 3.35.11 the same patch opens CDP; a fresh profile stops at the Log In screen, and the drill says so.
 
-Re-run `patch` after every app update: the installer overwrites `main.js`.
+## Why the CDP patch is needed
 
-Full explanation, exact before/after code, the update drill and restore steps:
-[`skills/grok-build-cdp/SKILL.md`](skills/grok-build-cdp/SKILL.md).
+Grok Build (the Cursor app) ships Chromium's CDP, but the release build refuses `--remote-debugging-port`:
+the Electron fuse `EnableNodeCliInspectArguments` is off, so the app exits with "Release builds don't allow
+debugger switches", and even with the port open the app hides it from its own windows unless it is a
+`cursor-dev` build. The patch edits `resources/app/out/main.js` only. Re-run `patch` after every app update,
+because the installer overwrites that file.
 
 ## Notes
 
-- Verified on Windows 11 with 3.35.4 and on Ubuntu 24.04 with 3.35.11. The patch matches minified code by
-  regex and stops, naming the gate, when a build changes shape.
+- Verified on Windows 11 with 3.35.4 and on Ubuntu 24.04 with 3.35.11 (CDP). The agent host drill ran on Windows.
 - The app executable is not modified.
-- CDP on localhost lets any local process read and drive the window. Patch only machines where that is fine.
+- CDP on localhost, and the daemon socket for your user, let local processes read and drive the agent. Use
+  these skills only on machines where that is acceptable.
 - Not affiliated with or endorsed by the makers of Grok Build or Cursor.
 
 ## License
