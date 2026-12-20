@@ -1,126 +1,148 @@
 ---
 name: grok-build-cdp
-description: Patch the installed Grok Build (Cursor) desktop app on Windows so every plain launch exposes Chrome DevTools Protocol on 127.0.0.1:9334, then run a read-only drill that proves the agent screen (composer, prompt editor, transcript) is reachable over CDP. Use when CDP is refused or down, after a Grok Build / Cursor update, or when an automation needs to read or drive the agent window. Windows only.
+description: Patch the installed Grok Build (Cursor) desktop app on Windows or Linux so every plain launch exposes Chrome DevTools Protocol on 127.0.0.1:9334, then run a read-only drill that proves the agent screen (composer, prompt editor, transcript) is reachable over CDP. Use when CDP is refused or down, after a Grok Build / Cursor update, or when an automation needs to read or drive the agent window.
 ---
 
 # Grok Build CDP: re-enable and verify
 
-Grok Build is the Cursor desktop app (Windows install: `%LOCALAPPDATA%\Programs\cursor`, executable `Cursor.exe`).
-Chromium inside it still has CDP, but the release build refuses `--remote-debugging-port`. This skill patches
-one file, `resources\app\out\main.js`, so a plain launch listens on `127.0.0.1:9334`, and then verifies that the
-agent screen is actually readable through that port.
+Grok Build is the Cursor desktop app. Chromium inside it still has CDP, but the release build refuses
+`--remote-debugging-port`. This skill patches one file, `resources/app/out/main.js`, so a plain launch listens
+on `127.0.0.1:9334`, and then verifies that the agent screen is readable through that port.
 
-Verified on Grok Build / Cursor **3.35.4** (commit `212f328b`, Electron 43.8.9), Windows 11, 2026-12.
+One script, Node >= 22, no dependencies, Windows and Linux:
 
-Files:
+```
+scripts/grok-build-cdp.mjs status | patch | verify | drill | restore     [--port 9334] [--app <install dir>]
+```
 
-- `scripts/Patch-GrokBuildCdp.ps1`: the patch, idempotent, with backup and `-Restore`
-- `scripts/verify-cdp.ps1`: the drill (Windows PowerShell 5.1 or PowerShell 7, no Node needed)
+Verified:
+
+| OS | Build | Install | Result |
+|---|---|---|---|
+| Windows 11 | 3.35.4 (`212f328b`) | `%LOCALAPPDATA%\Programs\cursor` | `verify` PASS 5/5 on the signed-in daily window |
+| Linux (Ubuntu 24.04, Xvfb) | 3.35.11 (`5f33098f`) | extracted AppImage | `drill` PASS for CDP and window; agent checks need a signed-in profile |
 
 ## Why the stock app refuses CDP
 
-1. **Electron fuse.** `Cursor.exe` carries the fuse `EnableNodeCliInspectArguments = off` (fuse string `111000001`
-   in 3.35.4). At startup `main.js` looks for `--remote-debugging-port`, `--remote-debugging-pipe` or `--inspect*`
-   and, when the fuse is off, shows "Can't Start … Release builds don't allow debugger switches" and exits.
+1. **Electron fuse.** The executable carries the fuse `EnableNodeCliInspectArguments = off` (fuse string
+   `111000001`). At startup `main.js` looks for `--remote-debugging-port`, `--remote-debugging-pipe` or
+   `--inspect*` and, when the fuse is off, reports "Release builds don't allow debugger switches" and exits.
    (3.32 builds printed "Debugger switches work only in development builds".)
 2. **cdpPort gate.** Even with the port open, the app only tells its own windows about it when
    `developmentTooling` is on **and** `applicationName === "cursor-dev"`. Release builds fail both.
-3. **`argv.json` is too late.** Putting `"remote-debugging-port": "9334"` in `%USERPROFILE%\.cursor\argv.json`
-   does not open the port: the check in step 1 runs on the real command line, and Chromium reads the switch
-   before that file is applied.
+3. **`argv.json` is too late.** `"remote-debugging-port"` in `~/.cursor/argv.json` does not open the port: the
+   check in step 1 runs on the real command line, and Chromium reads the switch before that file is applied.
 
-Read the fuse yourself (byte 3 of the fuse blob, `0` = off):
+Read the fuse (Windows `Cursor.exe`, Linux the `cursor` binary); byte 3 is `EnableNodeCliInspectArguments`:
 
-```powershell
-node -e "const b=require('fs').readFileSync(process.env.LOCALAPPDATA+'/Programs/cursor/Cursor.exe');const i=b.indexOf('dL7pKGdnNz796PbbjQWNKmHXBZaB9tsX');const u=i+32;console.log([...b.subarray(u+2,u+2+b[u+1])].map(c=>String.fromCharCode(c)).join(''))"
+```bash
+node -e "const b=require('fs').readFileSync(process.argv[1]);const i=b.indexOf('dL7pKGdnNz796PbbjQWNKmHXBZaB9tsX');const u=i+32;console.log([...b.subarray(u+2,u+2+b[u+1])].map(c=>String.fromCharCode(c)).join(''))" <path-to-cursor-binary>
 ```
 
-## What the patch changes (exact, 3.35.4 names)
+## What the patch changes
 
-Identifiers are minified and change per build; the script matches by regex.
+Identifiers are minified and change per build; they may contain `$` (Linux 3.35.11 uses `$h`, `A_`). The script
+matches by shape, requires exactly one match per gate, and writes nothing if a gate is present but unmatched.
 
-| # | Change | Before | After |
+| # | Change | Before (Windows 3.35.4) | After |
 |---|---|---|---|
 | 1 | exit gate off | `var fkt=Iyt(process.argv,e=>Xt.commandLine.hasSwitch(e));if(fkt!==void 0&&!b_()){…process.exit(1)}` | `…if(fkt!==void 0&&!b_()&&0 /*CDP-LAB exit*/){…}` |
 | 2 | cdpPort gate off | `function pae({rawRemoteDebuggingPortSwitch:e,applicationName:t}){if(!(!Pt.developmentTooling\|\|t!=="cursor-dev"))return rMt(e)}` | `function pae({…}){return rMt(e) /*CDP-LAB cdpPort*/}` |
 | 3 | default-on | `…}Cyt(Xt.commandLine,Fh,e=>process.stderr.write(\`Ignoring '${e}'…` | `…}/*CDP-LAB default-on*/(()=>{const c=Xt.commandLine,p=process.env.CURSOR_CDP_PORT\|\|"9334";p!=="0"&&!c.hasSwitch("remote-debugging-port")&&(c.appendSwitch("remote-debugging-port",p),c.hasSwitch("remote-allow-origins")\|\|c.appendSwitch("remote-allow-origins","http://127.0.0.1:"+p))})();Cyt(…` |
 | 4 | flip | `developmentTooling:!1` | `developmentTooling:!0 /*CDP-LAB flip*/` (3.35.x: only Sentry DSN and sample rates) |
 
-Change 3 is what makes a plain launch work: the app appends the switch to its own command line before Electron
-starts, so Start menu, desktop shortcut, taskbar pin and `cursor://` links all get CDP. `CURSOR_CDP_PORT=<n>`
-picks another port for one launch, `CURSOR_CDP_PORT=0` turns it off for that launch.
-`Cursor.exe` is not modified; editing the fuse would break the executable's signature and is not needed.
+Linux 3.35.11 has the same four shapes with different names (`Nyt`, `A_`, `Tae`, `uMt`, `Dyt`, `$h`).
 
-The script also adds the two flags to shortcuts that point at `Cursor.exe` and to the `cursor://` URL handler.
-The app rewrites that handler itself, so treat those as extras; change 3 is the real default.
+Change 3 makes a plain launch work: the app appends the switch to its own command line before Electron starts,
+so shortcuts, menu launchers, `.desktop` files and `cursor://` links all get CDP. `CURSOR_CDP_PORT=<n>` picks
+another port for one launch, `CURSOR_CDP_PORT=0` turns it off. The executable is not modified.
+
+Backups: `%LOCALAPPDATA%\grok-build-cdp\backup-<version>-<stamp>\main.js` on Windows,
+`~/.local/share/grok-build-cdp/…` on Linux.
 
 ## Procedure
 
-1. **Patch.** The app may stay open; the patch only takes effect on the next cold start.
+1. **Patch.** The app may stay open; the patch takes effect on the next cold start.
 
-   ```powershell
-   powershell -NoProfile -ExecutionPolicy Bypass -File <skill>/scripts/Patch-GrokBuildCdp.ps1
-   # options: -Port 9334   -NoShortcuts   -Restore
+   ```bash
+   node <skill>/scripts/grok-build-cdp.mjs patch
    ```
 
-   It prints the version, the backup folder (`%LOCALAPPDATA%\grok-build-cdp\backup-<version>-<stamp>`),
-   the edits made and the new SHA-256. "already patched" means nothing to do.
+   Default install dirs: Windows `%LOCALAPPDATA%\Programs\cursor`; Linux `/usr/share/cursor`, `/opt/cursor`,
+   `/opt/Cursor`, `~/.local/share/cursor`. Otherwise pass `--app <dir>`. An AppImage must be extracted first
+   (`./Cursor.AppImage --appimage-extract`); the app dir is `squashfs-root/usr/share/cursor`.
 
-2. **Restart fully.** Quit every `Cursor.exe` process (check the tray), then start Grok Build normally.
-   A running instance ignores the new file.
+2. **Restart fully.** Quit every app process, then start Grok Build normally.
 
-3. **Drill.**
+3. **Verify** (read-only, never clicks or types):
 
-   ```powershell
-   powershell -NoProfile -ExecutionPolicy Bypass -File <skill>/scripts/verify-cdp.ps1
+   ```bash
+   node <skill>/scripts/grok-build-cdp.mjs verify
    ```
-
-   Five checks, each printed PASS or FAIL, exit code 0 only when all pass:
 
    | Check | What it proves |
    |---|---|
-   | CDP endpoint answers | `GET /json/version` on the port; prints the `Cursor/<version>` user agent |
-   | app window target listed | `GET /json/list` has the window page (`cursor-file://renderer/index.html` in 3.35.x, `workbench.html` in older builds) |
+   | CDP endpoint answers | `GET /json/version`; prints the `Cursor/<version>` user agent |
+   | app window target listed | `GET /json/list` has the window page (`cursor-file://renderer/index.html` on Windows 3.35.x, `workbench.html` on Linux 3.35.x and older builds); the title shows `· CDP <port>` once the app sees its own port |
    | agent composer present | `[data-component="agent-composer"]` (older builds: `[data-composer-id]`) |
-   | prompt editor reachable | the contenteditable prompt editor `.ui-prompt-input-editor__input` (older: `[data-lexical-editor]`) |
-   | agent transcript readable | transcript rows `[data-react-transcript-row-kind]` / `[data-message-id]` or the conversation container |
+   | prompt editor reachable | `.ui-prompt-input-editor__input[contenteditable="true"]` (older: `[data-lexical-editor]`) |
+   | agent transcript readable | `[data-react-transcript-row-kind]` / `[data-message-id]` rows or the conversation container |
 
-   The drill only evaluates DOM queries. It never clicks, types or sends a prompt.
-   Result on 3.35.4 with one agent chat open: `RESULT: PASS (5/5)`, 22 transcript rows.
+   The drill polls up to 45 s for the UI to mount. A profile that is not signed in shows the Log In screen
+   (`[data-component="logged-out-glass-screen"]`); the drill says so and fails the agent checks.
+
+## Drill on a throwaway profile
+
+`drill` patches, launches the app with a fresh `--user-data-dir` and no other flags (proving default-on),
+runs `verify`, then stops only that instance. Your daily window stays untouched. On Linux it needs a display
+(`DISPLAY=:0`, or Xvfb: `Xvfb :99 & DISPLAY=:99 node … drill`); an extracted archive whose `chrome-sandbox`
+is not root:4755 is launched with `--no-sandbox`. A fresh profile is logged out, so the full 5/5 needs
+`verify` against a signed-in window.
+
+Windows result, signed-in daily window:
+
+```
+PASS  CDP endpoint answers  127.0.0.1:9334  Cursor/3.35.4
+PASS  app window target listed  Grok Build
+PASS  agent composer present  count=1
+PASS  prompt editor reachable  draft length=0
+PASS  agent transcript readable  rows=20 conversation=1
+RESULT: PASS (5/5)
+```
+
+Linux result, fresh profile on 3.35.11:
+
+```
+PASS  CDP endpoint answers  127.0.0.1:9334  Cursor/3.35.11
+PASS  app window target listed  …/workbench/workbench.html
+FAIL  agent screen readable over CDP  the window shows the Log In screen; sign in, then run verify again
+```
 
 ## Update drill (after every Grok Build / Cursor update)
 
-An update overwrites `main.js` and the shortcuts, so CDP goes away.
+An update overwrites `main.js`, so CDP goes away. Update, run `patch`, restart fully, run `verify`.
+Latest version: `https://www.cursor.com/api/download?platform=win32-x64-user&releaseTrack=latest`
+(`linux-x64` on Linux).
 
-1. Update the app (from inside the app, or the installer from
-   `https://www.cursor.com/api/download?platform=win32-x64-user&releaseTrack=latest`; the installer refuses to
-   run while the app is open).
-2. Run `Patch-GrokBuildCdp.ps1` again.
-3. Restart fully, run `verify-cdp.ps1`. Done when it prints `RESULT: PASS`.
+## When `patch` throws
 
-## When the script throws
-
-It names the gate it could not find and writes nothing. Open `main.js` as text (one long line) and search:
+It names the gate and writes nothing. Search `main.js` (one long line) as text:
 
 | Gate | Search string |
 |---|---|
 | exit gate | `Release builds don't allow debugger switches` or `Debugger switches work only` |
 | cdpPort gate | `rawRemoteDebuggingPortSwitch` |
-| default-on anchor | `it works only in development builds` |
+| default-on anchor | `it works only in development builds` (the call right after the exit-gate block) |
 
-Adjust the matching regex in `Patch-GrokBuildCdp.ps1`, re-run, re-run the drill, and update the table above.
+Compare with the table above, adjust the regex in `GATES`, re-run `patch` and `verify`.
 
 ## Restore
 
-```powershell
-powershell -NoProfile -ExecutionPolicy Bypass -File <skill>/scripts/Patch-GrokBuildCdp.ps1 -Restore
-```
-
-copies the newest backup of `main.js` for the installed version back. Reinstalling the same version also
-restores it. Remove the two flags from shortcut targets if you added them.
+`node <skill>/scripts/grok-build-cdp.mjs restore` copies back the newest backup for the installed version.
+Reinstalling the same version also restores `main.js`.
 
 ## Scope
 
-- Windows user install only. macOS and Linux builds are not covered.
-- CDP on `127.0.0.1` lets any local process read and drive the window, including the agent. Only patch machines
-  where that is acceptable.
+- CDP on `127.0.0.1` lets any local process read and drive the window, including the agent. Patch only
+  machines where that is acceptable.
+- macOS is not covered.
