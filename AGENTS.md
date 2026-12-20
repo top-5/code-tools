@@ -7,7 +7,7 @@ with their scripts in `skills/<name>/scripts/`, which is the layout `npx skills 
 |---|---|
 | [`grok-build-cdp`](skills/grok-build-cdp/SKILL.md) | CDP is refused or down, after an app update, or before any window automation: patch, restart, run `verify` |
 | [`grok-build-send`](skills/grok-build-send/SKILL.md) | A message must go into the chat on screen: `send "text"`, optionally `--new-chat` |
-| [`grok-build-agent-host`](skills/grok-build-agent-host/SKILL.md) | Any session must be reached by id, or turns watched, without the window: `sessions`, `watch`, `send`, `interrupt` |
+| [`grok-build-agent-host`](skills/grok-build-agent-host/SKILL.md) | Any session must be listed or watched without the window: `sessions`, `watch`, `attach`. Protocol: [`PROTOCOL.md`](skills/grok-build-agent-host/PROTOCOL.md). A completed reply still goes through `grok-build-send`. |
 
 Rules for changes:
 

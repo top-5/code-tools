@@ -9,7 +9,7 @@ send a message through the window, and talk to the agent host daemon directly.
 |---|---|---|
 | [`grok-build-cdp`](skills/grok-build-cdp/SKILL.md) | Patches the installed app so every plain launch listens for CDP on `127.0.0.1:9334`, then runs a read-only drill proving the agent screen (composer, prompt editor, transcript) is reachable. Windows and Linux. | nothing |
 | [`grok-build-send`](skills/grok-build-send/SKILL.md) | Types a message into the chat on screen and presses Send over CDP, even when the window is unfocused. Refuses to overwrite a draft or click while generating, and confirms the new user row. | CDP |
-| [`grok-build-agent-host`](skills/grok-build-agent-host/SKILL.md) | Talks to the agent host daemon over its local socket: list sessions, watch turns, send a message to any session by id, interrupt a turn. No window needed. | the app running |
+| [`grok-build-agent-host`](skills/grok-build-agent-host/SKILL.md) | Talks to the agent host daemon over its local socket: list sessions, watch turns, attach to a session. Full protocol in [`PROTOCOL.md`](skills/grok-build-agent-host/PROTOCOL.md). `SendMessage` is accepted; on 3.35.4 the outside turn did not complete. | the app running |
 
 ## Install
 
@@ -36,6 +36,7 @@ node skills/grok-build-send/scripts/grok-build-send.mjs send "your message" --ne
 # 3. agent host daemon
 node skills/grok-build-agent-host/scripts/grok-build-agent-host.mjs drill
 node skills/grok-build-agent-host/scripts/grok-build-agent-host.mjs sessions --all
+node skills/grok-build-agent-host/scripts/grok-build-agent-host.mjs attach <sessionId>
 ```
 
 `verify` on a signed-in Windows 3.35.4 window:

@@ -7,7 +7,8 @@
 //   node grok-build-agent-host.mjs info                         daemon version, pid, schema revision, running sessions
 //   node grok-build-agent-host.mjs sessions [--all] [--limit N] list sessions (default: active only; --all includes idle)
 //   node grok-build-agent-host.mjs watch [--seconds 30]         stream turn started/settled events for all sessions
-//   node grok-build-agent-host.mjs send <sessionId> "text"      deliver a user message to that session (starts a turn)
+//   node grok-build-agent-host.mjs send <sessionId> "text"      SendMessage; prints turnId. HTTP 200 is acceptance, not a finished reply
+//   node grok-build-agent-host.mjs attach <sessionId> [--seconds 30]  stream that session's events
 //   node grok-build-agent-host.mjs interrupt <sessionId> <turnId> [reason]
 //   node grok-build-agent-host.mjs drill                        read-only: info + sessions + 5 s watch
 //   options: --pipe <path>   (default: discovered from the running daemon process)
@@ -130,17 +131,40 @@ function printSessions(list) {
 
 async function watch(seconds, onEvent) {
   await stream("WatchTurns", { clientInstanceId: CLIENT_ID }, onEvent ?? ((e) => {
-    const kind = e.event?.case ?? Object.keys(e.event ?? e)[0];
-    const v = e.event?.value ?? e;
-    console.log(`${new Date().toISOString()}  ${kind}  session=${v.sessionId ?? "?"}  turn=${v.turnId ?? "?"}  ${v.outcome ?? ""}`);
+    if (e.ready) { console.log(`${new Date().toISOString()}  ready`); return; }
+    const turn = e.turn ?? e;
+    const started = turn.started?.turnId;
+    const settled = turn.settled;
+    const kind = started ? "started" : settled ? "settled" : Object.keys(e)[0];
+    console.log(`${new Date().toISOString()}  ${kind}  session=${turn.sessionId ?? "?"}  turn=${started ?? settled?.turnId ?? "?"}  ${settled?.outcome ?? ""}  ${settled?.detail ?? ""}`);
   }), seconds * 1000);
+}
+
+async function attach(sessionId, seconds) {
+  if (!sessionId) throw new Error("usage: attach <sessionId> [--seconds 30]");
+  await stream("AttachSession", { sessionId, clientInstanceId: CLIENT_ID }, (e) => {
+    const kind = Object.keys(e).filter((k) => !["eventId", "historyRevision", "saved", "keepalive"].includes(k)).join(",") || "meta";
+    const text = e.interactionUpdate?.userMessageAppended?.userMessage?.text ?? "";
+    const settled = e.turnSettled;
+    console.log(`${e.eventId ?? "?"}  ${kind}  ${e.turnStarted?.turnId ?? settled?.turnId ?? ""}  ${settled?.outcome ?? ""}  ${settled?.detail ?? text}`);
+  }, seconds * 1000);
+}
+
+async function sessionModel(sessionId) {
+  const r = await unary("ListSessions", { limit: 50, allWorkspaces: true });
+  if (r.status !== 200) return undefined;
+  return (r.body.sessions ?? []).find((s) => s.sessionId === sessionId)?.requestedModel;
 }
 
 async function send(sessionId, text) {
   if (!sessionId || !text) throw new Error('usage: send <sessionId> "text"');
-  const r = await unary("SendMessage", { sessionId, text, messageId: crypto.randomUUID(), clientInstanceId: CLIENT_ID });
+  // A clientInstanceId with no auth slot fails the turn: "The account that owns this agent signed out".
+  // Omit it so the daemon uses its active auth. Pass the session model so the turn does not fall back.
+  const requestedModel = await sessionModel(sessionId);
+  const r = await unary("SendMessage", { sessionId, text, messageId: crypto.randomUUID(), ...(requestedModel ? { requestedModel } : {}) });
   if (r.status !== 200) throw new Error(`SendMessage HTTP ${r.status}: ${JSON.stringify(r.body)}`);
-  console.log(`SENT session=${sessionId} turn=${r.body.turnId} deliveredAs=${r.body.deliveredAs ?? ""}`);
+  console.log(`ACCEPTED session=${sessionId} turn=${r.body.turnId} deliveredAs=${r.body.deliveredAs ?? ""}`);
+  console.log("HTTP 200 is acceptance. Confirm the turn with: attach <sessionId>");
   return r.body;
 }
 
@@ -170,8 +194,9 @@ try {
   else if (cmd === "sessions") printSessions(await sessions());
   else if (cmd === "watch") await watch(Number(opt("--seconds", 30)));
   else if (cmd === "send") await send(positional[1], positional.slice(2).join(" "));
+  else if (cmd === "attach") await attach(positional[1], Number(opt("--seconds", 30)));
   else if (cmd === "interrupt") await interrupt(positional[1], positional[2], positional.slice(3).join(" ") || undefined);
   else if (cmd === "drill") ok = await drill();
-  else throw new Error(`unknown command ${cmd}; use info | sessions | watch | send | interrupt | drill`);
+  else throw new Error(`unknown command ${cmd}; use info | sessions | watch | attach | send | interrupt | drill`);
   process.exitCode = ok ? 0 : 1;
 } catch (e) { console.error("ERROR " + e.message); process.exitCode = 1; }

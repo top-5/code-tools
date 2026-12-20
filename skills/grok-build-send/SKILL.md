@@ -47,6 +47,9 @@ SENT: new user row in "" (rows 0 -> 1); generating=true
 
 The agent answered `pong` in that chat.
 
+Reconfirmed 2026-12-20 on the same Windows 3.35.4 window: a new chat received
+`CDP send reconfirm: reply with the single word pong-cdp and do nothing else.` and the transcript reply was `pong-cdp`.
+
 ## Limits
 
 - Sends to the chat that is visible in the window. Use `new-chat` or switch chats first.
