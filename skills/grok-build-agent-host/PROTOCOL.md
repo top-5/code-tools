@@ -2,10 +2,12 @@
 
 Daemon 3.35.4, schema revision `1`, Windows host gundam, 2026-12-20.
 Service `agent.v1.AgentHostService`. 79 methods: 66 unary, 12 server-stream, 1 bidirectional.
+Schema revision is also `"1"` on extracted 3.35.11 `daemon.cjs`.
 
 This is the wire protocol the window itself uses. A plain Node process can speak it.
-Read methods work. `SendMessage` from outside the app is accepted and starts a turn;
-on this build that turn did not complete. See [Sending](#sending-a-user-turn).
+Read methods work. Outside `SendMessage` completes when the caller omits `clientInstanceId`,
+sends no glass identity headers, and passes `requestedModel` `grok-4.7`. The reply is then
+readable from the session jsonl. See [Sending](#sending-a-user-turn).
 
 ## Transport
 
@@ -128,16 +130,28 @@ Scratch session `3c376563-5dc7-4bf5-9228-a0ff5064a04f` ("CDP status check"):
 2. Agent-host `SendMessage` of `Agent-host send drill: ... pong-host ...` returned turn `07c4525f-4153-4312-8bd5-17faee638d5d`, `deliveredAs: QUEUE`.
 3. `AttachSession` showed `turnStarted`, `userMessageAppended` with that exact text, then `turnSettled` **FAILED**: `The account that owns this agent signed out`.
 4. The visible composer then held that same text as a draft. The transcript still showed only the CDP turn. The failed host message was not written to the session jsonl.
+5. Later host sends on this same session still failed signed-out after those drills.
 
-Scratch session `4964f0be-7eed-484d-98a3-cc85f4947a23` ("CDP connection drill"), `clientInstanceId` omitted:
+Scratch session `4964f0be-7eed-484d-98a3-cc85f4947a23` ("CDP connection drill"):
 
-5. Turn `8f4d3d6c-a3ee-4bce-a7a6-d35fd10e6e30` started, user message appended, then **FAILED**: `Update Required. Your version of Cursor is no longer supported.` The daemon had routed the turn as model `composer-2.5-fast`.
-6. Retry with caller headers `glass` / `3.35.4` and `requestedModel.modelId = grok-4.7`: turn `5f84f616-ac65-4153-8c29-693f4be58acf` routed as `grok-4.7`, then **FAILED**: `Outdated Client Error. Your version of Cursor no longer supports this action.` (`ERROR_OUTDATED_CLIENT`).
+6. `clientInstanceId` omitted, no model: turn failed `Update Required`. The daemon had routed the turn as model `composer-2.5-fast`.
+7. Caller headers `glass` / `3.35.4` and `requestedModel.modelId = grok-4.7`: turn failed `Outdated Client Error` (`ERROR_OUTDATED_CLIENT`). After that rejection the daemon logged that it would use the CLI identity until restart.
+8. Working recipe: omit `clientInstanceId`, send no glass caller headers, pass `modelId` / `requestedModel` `grok-4.7`. Turns completed. Transcript replies included `pong-ask2` through `pong-ask7`. `ask` then printed the jsonl reply.
 
-The window's own CDP turns on the same daemon and the same 3.35.4 build completed. An outside `SendMessage` on this build delivers the user text into the session and starts a turn, and that turn has not completed.
+The window's own CDP turns on the same daemon and the same 3.35.4 build also completed.
 
 `deliveredAs` values in the schema: `UNSPECIFIED`, `QUEUE`, `NOW`, `STEERED`, `INTERRUPTED`.
 Idle sends in this drill all returned `QUEUE`.
+
+### Retrieving the reply out of process
+
+Completed turns write:
+
+`%USERPROFILE%\.grok\agent-host-daemon\projects\<workspace>\agent-transcripts\<sessionId>\<sessionId>.jsonl`
+
+`reply` reads the last assistant text from that file. `ask` polls it after `SendMessage` and also attaches
+for live `interactionUpdate.textDelta`. Idle `AttachSession` replay of a finished turn currently shows
+`conversationState` then `turnSettled`, without the earlier `textDelta`s, so the jsonl is the durable copy.
 
 ## Event shapes used by a client
 

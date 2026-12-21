@@ -1,6 +1,6 @@
 ---
 name: grok-build-cdp
-description: Patch the installed Grok Build (Cursor) desktop app on Windows or Linux so every plain launch exposes Chrome DevTools Protocol on 127.0.0.1:9334, then run a read-only drill that proves the agent screen (composer, prompt editor, transcript) is reachable over CDP. Use when CDP is refused or down, after a Grok Build / Cursor update, or when an automation needs to read or drive the agent window.
+description: Patch the installed Grok Build (Cursor) desktop app on Windows or Linux so every plain launch exposes Chrome DevTools Protocol on 127.0.0.1:9334, then run a read-only drill that proves the agent screen (composer, prompt editor, transcript) is reachable over CDP. Version-aware JSON catalog covers recent 3.30, 3.32 and 3.35 builds and follows the latest published release. Use when CDP is refused or down, after a Grok Build / Cursor update, or when an automation needs to read or drive the agent window.
 ---
 
 # Grok Build CDP: re-enable and verify
@@ -9,10 +9,15 @@ Grok Build is the Cursor desktop app. Chromium inside it still has CDP, but the 
 `--remote-debugging-port`. This skill patches one file, `resources/app/out/main.js`, so a plain launch listens
 on `127.0.0.1:9334`, and then verifies that the agent screen is readable through that port.
 
+Patches live in a structured JSON catalog, `patches/catalog.json` (also copied at the repo root). Each family
+holds the gate regexes, UI selectors, and agent-host schema for that line of builds. A new published version
+is supported as soon as its `main.js` still matches a family; add a version row, or a new family if the gates
+changed.
+
 One script, Node >= 22, no dependencies, Windows and Linux:
 
 ```
-scripts/grok-build-cdp.mjs status | patch | verify | drill | restore     [--port 9334] [--app <install dir>]
+scripts/grok-build-cdp.mjs status | latest | inspect | patch | verify | drill | restore     [--port 9334] [--app <install dir>]
 ```
 
 Verified:
@@ -20,7 +25,10 @@ Verified:
 | OS | Build | Install | Result |
 |---|---|---|---|
 | Windows 11 | 3.35.4 (`212f328b`) | `%LOCALAPPDATA%\Programs\cursor` | `verify` PASS 5/5 on the signed-in daily window |
+| Windows 11 | 3.35.11 (`5f33098f`) | `%LOCALAPPDATA%\Programs\cursor` | `inspect` PASS, `patch` applied on the daily install |
+| Linux extract | 3.35.11 (`5f33098f`) | extracted deb `usr/share/cursor` | `inspect` PASS, `patch` PASS on the extracted tree |
 | Linux (Ubuntu 24.04, Xvfb) | 3.35.11 (`5f33098f`) | extracted AppImage | `drill` PASS for CDP and window; agent checks need a signed-in profile |
+| Lab copies | 3.32.10, 3.30.14 | unpatched `main.js` backups | catalog gates match uniquely |
 
 ## Why the stock app refuses CDP
 
@@ -39,10 +47,30 @@ Read the fuse (Windows `Cursor.exe`, Linux the `cursor` binary); byte 3 is `Enab
 node -e "const b=require('fs').readFileSync(process.argv[1]);const i=b.indexOf('dL7pKGdnNz796PbbjQWNKmHXBZaB9tsX');const u=i+32;console.log([...b.subarray(u+2,u+2+b[u+1])].map(c=>String.fromCharCode(c)).join(''))" <path-to-cursor-binary>
 ```
 
+## Catalog
+
+`patches/catalog.json` is schema 1:
+
+| Field | Meaning |
+|---|---|
+| `latest` | last published version checked, commit, download API |
+| `families[]` | `id`, version `match` regex, `gates[]`, `ui` selectors, `agentHost` schema |
+| `versions[]` | known builds, family id, what was inspected or verified |
+
+`inspect` resolves the family by installed version, then by gate shape if the version is newer than the catalog.
+`latest` asks `https://cursor.com/api/download?platform=win32-x64-user&releaseTrack=stable` (`linux-x64` on Linux)
+and reports whether that published version is already listed.
+
+When a new build ships:
+
+1. `node <skill>/scripts/grok-build-cdp.mjs latest`
+2. Extract or install it, then `inspect --app <dir>`
+3. If every gate matches, add a `versions[]` row. If a gate is present but unmatched, add or edit a family.
+
 ## What the patch changes
 
 Identifiers are minified and change per build; they may contain `$` (Linux 3.35.11 uses `$h`, `A_`). The script
-matches by shape, requires exactly one match per gate, and writes nothing if a gate is present but unmatched.
+matches by the catalog regex, requires exactly one match per gate, and writes nothing if a gate is present but unmatched.
 
 | # | Change | Before (Windows 3.35.4) | After |
 |---|---|---|---|
@@ -52,6 +80,7 @@ matches by shape, requires exactly one match per gate, and writes nothing if a g
 | 4 | flip | `developmentTooling:!1` | `developmentTooling:!0 /*CDP-LAB flip*/` (3.35.x: only Sentry DSN and sample rates) |
 
 Linux 3.35.11 has the same four shapes with different names (`Nyt`, `A_`, `Tae`, `uMt`, `Dyt`, `$h`).
+3.32 uses a comma-expression exit gate. 3.30.14 only needed the `developmentTooling` flip.
 
 Change 3 makes a plain launch work: the app appends the switch to its own command line before Electron starts,
 so shortcuts, menu launchers, `.desktop` files and `cursor://` links all get CDP. `CURSOR_CDP_PORT=<n>` picks
@@ -62,7 +91,15 @@ Backups: `%LOCALAPPDATA%\grok-build-cdp\backup-<version>-<stamp>\main.js` on Win
 
 ## Procedure
 
-1. **Patch.** The app may stay open; the patch takes effect on the next cold start.
+1. **Check.** `status` prints installed version, catalog family, patch state, CDP, and published latest.
+   `inspect` dry-runs the gates.
+
+   ```bash
+   node <skill>/scripts/grok-build-cdp.mjs status
+   node <skill>/scripts/grok-build-cdp.mjs inspect
+   ```
+
+2. **Patch.** The app may stay open; the patch takes effect on the next cold start.
 
    ```bash
    node <skill>/scripts/grok-build-cdp.mjs patch
@@ -72,9 +109,9 @@ Backups: `%LOCALAPPDATA%\grok-build-cdp\backup-<version>-<stamp>\main.js` on Win
    `/opt/Cursor`, `~/.local/share/cursor`. Otherwise pass `--app <dir>`. An AppImage must be extracted first
    (`./Cursor.AppImage --appimage-extract`); the app dir is `squashfs-root/usr/share/cursor`.
 
-2. **Restart fully.** Quit every app process, then start Grok Build normally.
+3. **Restart fully.** Quit every app process, then start Grok Build normally.
 
-3. **Verify** (read-only, never clicks or types):
+4. **Verify** (read-only, never clicks or types):
 
    ```bash
    node <skill>/scripts/grok-build-cdp.mjs verify
@@ -120,9 +157,7 @@ FAIL  agent screen readable over CDP  the window shows the Log In screen; sign i
 
 ## Update drill (after every Grok Build / Cursor update)
 
-An update overwrites `main.js`, so CDP goes away. Update, run `patch`, restart fully, run `verify`.
-Latest version: `https://www.cursor.com/api/download?platform=win32-x64-user&releaseTrack=latest`
-(`linux-x64` on Linux).
+An update overwrites `main.js`, so CDP goes away. Update, run `latest` and `inspect`, run `patch`, restart fully, run `verify`.
 
 ## When `patch` throws
 
@@ -134,7 +169,7 @@ It names the gate and writes nothing. Search `main.js` (one long line) as text:
 | cdpPort gate | `rawRemoteDebuggingPortSwitch` |
 | default-on anchor | `it works only in development builds` (the call right after the exit-gate block) |
 
-Compare with the table above, adjust the regex in `GATES`, re-run `patch` and `verify`.
+Compare with the catalog family, adjust the regex in `patches/catalog.json`, re-run `inspect`, `patch` and `verify`.
 
 ## Restore
 

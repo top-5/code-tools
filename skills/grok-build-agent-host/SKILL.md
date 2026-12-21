@@ -1,21 +1,20 @@
 ---
 name: grok-build-agent-host
-description: Talk to the Grok Build agent host daemon from any local process, with no CDP and no window. List agent sessions, watch turns, and attach to a session's event stream. SendMessage is accepted from outside the app, but on 3.35.4 that turn did not complete; use grok-build-send when the agent must actually reply. Windows verified; Linux socket path documented.
+description: Talk to the Grok Build agent host daemon from any local process, with no CDP and no window. List agent sessions, watch turns, send a message to a session, and retrieve the assistant reply out of process from the transcript or AttachSession. Windows verified on 3.35.4; Linux socket path documented.
 ---
 
 # Grok Build agent host: sessions, turns, messages from outside the app
 
 Grok Build runs every agent chat in a separate background process, the **agent host daemon**. The window is
 only a client of it. The daemon listens on a local socket and speaks Connect over HTTP/2, service
-`agent.v1.AgentHostService`. Any process running as the same user can list sessions, watch turns, and attach
-to a session. No CDP patch and no window focus are required.
+`agent.v1.AgentHostService`. Any process running as the same user can list sessions, watch turns, attach
+to a session, send a message, and read the reply. No CDP patch and no window focus are required.
 
 Full protocol, all 79 methods, event shapes, and the send drill: [PROTOCOL.md](PROTOCOL.md).
 
-Verified on Windows 11, Grok Build 3.35.4, 2026-12-20: `info`, `sessions`, `watch`, `attach`, and the
-read-only `drill` ran from a plain Node process. `SendMessage` was accepted and started a turn; that turn
-failed. A completed agent reply from outside the app was not achieved. CDP send did complete; see
-`grok-build-send`.
+Verified on Windows 11, Grok Build 3.35.4, 2026-12-20: `info`, `sessions`, `watch`, `attach`, `send`, `ask`,
+`reply`, and the read-only `drill` ran from a plain Node process. Outside `SendMessage` completed and the
+assistant text came back from the session jsonl.
 
 Script: `scripts/grok-build-agent-host.mjs` (Node >= 22, no dependencies).
 
@@ -25,6 +24,8 @@ node grok-build-agent-host.mjs sessions [--all] [--limit 20]
 node grok-build-agent-host.mjs watch [--seconds 30]
 node grok-build-agent-host.mjs attach <sessionId> [--seconds 30]
 node grok-build-agent-host.mjs send <sessionId> "text"
+node grok-build-agent-host.mjs ask <sessionId> "text" [--seconds 120]
+node grok-build-agent-host.mjs reply <sessionId>
 node grok-build-agent-host.mjs interrupt <sessionId> <turnId> [reason]
 node grok-build-agent-host.mjs drill
   --pipe <path>   use this socket instead of discovering it
@@ -56,9 +57,8 @@ the Grok Build pipe only.
 - **RPC.** [Connect protocol](https://connectrpc.com/docs/protocol), service `agent.v1.AgentHostService`.
   - Unary: `POST /agent.v1.AgentHostService/<Method>`, `Content-Type: application/json`, `Connect-Protocol-Version: 1`, body = the request as proto3 JSON (camelCase). The response is plain JSON; errors are `{"code","message"}` with HTTP 4xx/5xx.
   - Server streaming (`WatchTurns`, `AttachSession`, `WatchSessions`, ...): `Content-Type: application/connect+json`. Bodies are enveloped: 1 flag byte, 4-byte big-endian length, payload. Flag `0x02` marks the end-of-stream envelope.
-- **Handshake.** `GetDaemonInfo` requires `expectedApiSchemaRevision`; daemon 3.35.4 reports `"1"`. Pass `allowNewerSchema: true`.
+- **Handshake.** `GetDaemonInfo` requires `expectedApiSchemaRevision`; daemon 3.35.4 and 3.35.11 report `"1"`. Pass `allowNewerSchema: true`.
 - **Auth.** No token on the socket. The daemon refuses TCP. A plain `net.connect` from the same user succeeded.
-- **Turns need the signed-in surface client.** The window registers itself, pushes auth, and holds a surface channel. An outside `SendMessage` can start a turn; on 3.35.4 that turn failed. Details in PROTOCOL.md.
 
 Methods a client usually needs:
 
@@ -68,7 +68,7 @@ Methods a client usually needs:
 | `ListSessions` | unary | `allWorkspaces: true` unless a workspace filter is set; `limit?`, `activeOnly?` | `sessions[]` |
 | `WatchTurns` | stream | `clientInstanceId` | `ready`, then `turn.started` / `turn.settled` |
 | `AttachSession` | stream | `sessionId`, `clientInstanceId`, `lastEventId?` | `turnStarted`, `interactionUpdate`, `turnSettled`, ... |
-| `SendMessage` | unary | `sessionId`, `text`, `messageId?`, `requestedModel?` | `turnId`, `deliveredAs?` |
+| `SendMessage` | unary | `sessionId`, `text`, `messageId?`, `requestedModel?`, `modelId?` | `turnId`, `deliveredAs?` |
 | `InterruptTurn` | unary | `sessionId`, `turnId`, `reason?` | `interrupted` |
 
 The other 73 methods are listed in PROTOCOL.md.
@@ -89,34 +89,44 @@ PASS  WatchTurns stream open for 5 s  events=1
 RESULT: PASS
 ```
 
-## 4. Sending: CDP works, agent host starts a turn that failed
+## 4. Sending and retrieving a reply
 
-Two paths can put a user message into a chat.
+Two paths can put a user message into a chat and get the answer back.
 
-| Path | What was confirmed on 3.35.4 |
+| Path | What it does |
 |---|---|
-| CDP (`grok-build-send`) | Message landed as a user row. Agent replied `pong-cdp`. |
-| Agent host `SendMessage` | Daemon returned a `turnId`. `AttachSession` showed the user text appended and the turn started. The turn then settled **FAILED**. No agent reply. |
+| CDP (`grok-build-send`) | Switches the window to the target chat, types, presses Send, can wait for the assistant row. |
+| Agent host (`ask` / `reply`) | Sends to a session id with no window switch. Reads the reply from the session jsonl, or from live `AttachSession` `textDelta`s. |
 
-`SendMessage` drill, scratch sessions only:
+Outside `SendMessage` recipe that completed on 3.35.4:
 
-1. With `clientInstanceId` set to the skill's own id, the turn failed: `The account that owns this agent signed out`.
-2. With `clientInstanceId` omitted, the turn started and failed: `Update Required` / `Outdated Client Error`.
-3. Passing `glass` / `3.35.4` caller headers and the session's `grok-4.7` model still failed with `ERROR_OUTDATED_CLIENT`.
+1. Omit `clientInstanceId`. A made-up id has no auth slot and the turn fails signed-out.
+2. Send no `x-agent-host-caller-client-*` headers. Glass 3.35.4 headers produced `Update Required` / `Outdated Client`.
+3. Pass `requestedModel` / `modelId` `grok-4.7`. An idle session row often omits `requestedModel`, and a send with no model routed as `composer-2.5-fast`.
 
-The window's own turns on the same daemon completed. HTTP 200 from `SendMessage` is acceptance, not a reply.
-`send` prints `ACCEPTED` and tells you to `attach`. Do not treat that as a finished turn.
+```bash
+node <skill>/scripts/grok-build-agent-host.mjs ask <sessionId> "reply with the single word pong and do nothing else."
+node <skill>/scripts/grok-build-agent-host.mjs reply <sessionId>
+```
 
-A message sent this way is a normal user turn attempt in that session. Do not use it to approve actions on
-someone's behalf, and do not interrupt turns you did not start.
+`ask` prints `ACCEPTED` with the `turnId`, then waits until the jsonl assistant line changes or the turn settles.
+`reply` prints the last assistant text. Completed turns are written under
+`%USERPROFILE%\.grok\agent-host-daemon\projects\<workspace>\agent-transcripts\<sessionId>\<sessionId>.jsonl`.
+Idle `AttachSession` replay of a finished turn currently shows `conversationState` then `turnSettled`, so the
+jsonl is the reliable out-of-process transcript. A live attach during the turn can see `interactionUpdate.textDelta`.
+
+HTTP 200 from `SendMessage` is acceptance. `ask` is the command that waits for the reply.
+
+A message sent this way is a normal user turn in that session. Do not use it to approve actions on someone's
+behalf, and do not interrupt turns you did not start. Use a scratch session for drills.
 
 ## 5. Which path to use
 
 | Need | Skill |
 |---|---|
 | Make the window scriptable at all (CDP) | `grok-build-cdp` |
-| Type into the chat that is on screen, press Send, and get a reply | `grok-build-send` |
-| List sessions, watch turns, attach to a session, no window needed | `grok-build-agent-host` |
+| List windows and chats, switch the visible chat, type, press Send | `grok-build-send` |
+| Send to a session id and read the reply with no window switch | `grok-build-agent-host` |
 
 ## 6. Scope and limits
 
@@ -127,3 +137,4 @@ someone's behalf, and do not interrupt turns you did not start.
 - Linux: socket discovery is written from the daemon's help text and has not been run on a Linux install yet.
   Pass `--pipe` if discovery fails.
 - This skill does not read or replay access tokens.
+- One scratch session that received earlier failed host drills still returns signed-out. Use a session whose last host turn completed.

@@ -1,0 +1,210 @@
+{
+  "schema": 1,
+  "product": "Grok Build / Cursor desktop",
+  "latest": {
+    "version": "3.35.11",
+    "commit": "5f33098fd15d430a926ed47b4670d4ee2d1ee805",
+    "checkedAt": "2026-12-20",
+    "downloadApi": "https://cursor.com/api/download?platform={platform}&releaseTrack=stable",
+    "platforms": {
+      "win32": "win32-x64-user",
+      "linux": "linux-x64",
+      "darwin": "darwin-arm64"
+    }
+  },
+  "families": [
+    {
+      "id": "3.35",
+      "match": "^3\\.35\\.",
+      "notes": "Glass UI. Exit gate is an if-block with a Can't Start dialog. Default-on injects the CDP switch before Electron starts.",
+      "gates": [
+        {
+          "name": "exit-gate",
+          "present": [
+            "Release builds don't allow debugger switches"
+          ],
+          "re": "([\\w$]+)=([\\w$]+)\\(process\\.argv,([\\w$]+)=>([\\w$]+)\\.commandLine\\.hasSwitch\\(\\3\\)\\);if\\(\\1!==void 0&&!([\\w$]+)\\(\\)\\)\\{",
+          "to": "$1=$2(process.argv,$3=>$4.commandLine.hasSwitch($3));if($1!==void 0&&!$5()&&0 /*CDP-LAB exit*/){"
+        },
+        {
+          "name": "cdpPort-gate",
+          "present": [
+            "rawRemoteDebuggingPortSwitch"
+          ],
+          "re": "function ([\\w$]+)\\(\\{rawRemoteDebuggingPortSwitch:([\\w$]+),applicationName:([\\w$]+)\\}\\)\\{if\\(!\\(![\\w$]+\\.developmentTooling\\|\\|\\3!==\"cursor-dev\"\\)\\)return ([\\w$]+)\\(\\2\\)\\}",
+          "to": "function $1({rawRemoteDebuggingPortSwitch:$2,applicationName:$3}){return $4($2) /*CDP-LAB cdpPort*/}"
+        },
+        {
+          "name": "default-on",
+          "present": [
+            "it works only in development builds"
+          ],
+          "re": "\\}([\\w$]+)\\(([\\w$]+)\\.commandLine,([\\w$]+),([\\w$]+)=>process\\.stderr\\.write\\(`Ignoring",
+          "to": "}/*CDP-LAB default-on*/(()=>{const c=$2.commandLine,p=process.env.CURSOR_CDP_PORT||\"{{PORT}}\";p!==\"0\"&&!c.hasSwitch(\"remote-debugging-port\")&&(c.appendSwitch(\"remote-debugging-port\",p),c.hasSwitch(\"remote-allow-origins\")||c.appendSwitch(\"remote-allow-origins\",\"http://127.0.0.1:\"+p))})();$1($2.commandLine,$3,$4=>process.stderr.write(`Ignoring"
+        },
+        {
+          "name": "developmentTooling",
+          "present": [
+            "developmentTooling:!1"
+          ],
+          "replace": {
+            "from": "developmentTooling:!1",
+            "to": "developmentTooling:!0 /*CDP-LAB flip*/"
+          }
+        }
+      ],
+      "ui": {
+        "windowUrl": "^(cursor|vscode)-file://renderer/|workbench\\.html",
+        "composer": "[data-component=\"agent-composer\"], [data-composer-id]",
+        "editor": ".ui-prompt-input-editor__input[contenteditable=\"true\"], [data-lexical-editor=\"true\"], .aislash-editor-input",
+        "transcriptRow": "[data-react-transcript-row-kind], [data-message-id]",
+        "conversation": "[data-component=\"agent-conversation-tiling\"], .conversations",
+        "loggedOut": "[data-component=\"logged-out-glass-screen\"]",
+        "chatTab": "[id^=\"tab-chat-title-\"]",
+        "sidebarRow": "a[data-perf-id=\"glass-sidebar-agent-row\"]",
+        "sendButton": "[data-component=\"prompt-input-toolbar-right\"] button[aria-label=\"Send message\"]",
+        "toolbar": "[data-component=\"prompt-input-toolbar-right\"]",
+        "newChat": "New Agent"
+      },
+      "agentHost": {
+        "schemaRevision": "1",
+        "service": "agent.v1.AgentHostService",
+        "callerClientType": "glass"
+      }
+    },
+    {
+      "id": "3.32",
+      "match": "^3\\.32\\.",
+      "notes": "Exit gate is a comma expression. CDP port still needs the switch; default-on is applied when the Ignoring anchor is present.",
+      "gates": [
+        {
+          "name": "exit-gate",
+          "present": [
+            "Debugger switches work only"
+          ],
+          "re": "([\\w$]+)=([\\w$]+)\\(process\\.argv,([\\w$]+)=>([\\w$]+)\\.commandLine\\.hasSwitch\\(\\3\\)\\);\\1!==void 0&&!([\\w$]+)\\(\\)&&\\(",
+          "to": "$1=$2(process.argv,$3=>$4.commandLine.hasSwitch($3));$1!==void 0&&!$5()&&0&&("
+        },
+        {
+          "name": "cdpPort-gate",
+          "present": [
+            "rawRemoteDebuggingPortSwitch"
+          ],
+          "re": "function ([\\w$]+)\\(\\{rawRemoteDebuggingPortSwitch:([\\w$]+),applicationName:([\\w$]+)\\}\\)\\{if\\(!\\(![\\w$]+\\.developmentTooling\\|\\|\\3!==\"cursor-dev\"\\)\\)return ([\\w$]+)\\(\\2\\)\\}",
+          "to": "function $1({rawRemoteDebuggingPortSwitch:$2,applicationName:$3}){return $4($2) /*CDP-LAB cdpPort*/}"
+        },
+        {
+          "name": "developmentTooling",
+          "present": [
+            "developmentTooling:!1"
+          ],
+          "replace": {
+            "from": "developmentTooling:!1",
+            "to": "developmentTooling:!0 /*CDP-LAB flip*/"
+          }
+        }
+      ],
+      "ui": {
+        "windowUrl": "workbench\\.html|^(cursor|vscode)-file://renderer/",
+        "composer": "[data-composer-id], [data-component=\"agent-composer\"]",
+        "editor": "[data-lexical-editor=\"true\"], .aislash-editor-input, .ui-prompt-input-editor__input[contenteditable=\"true\"]",
+        "transcriptRow": "[data-message-id], [data-react-transcript-row-kind]",
+        "conversation": ".conversations, [data-component=\"agent-conversation-tiling\"]",
+        "loggedOut": "[data-component=\"logged-out-glass-screen\"]",
+        "chatTab": "[id^=\"tab-chat-title-\"]",
+        "sidebarRow": "a[data-perf-id=\"glass-sidebar-agent-row\"]",
+        "sendButton": "button[aria-label=\"Send message\"]",
+        "toolbar": "[data-component=\"prompt-input-toolbar-right\"]",
+        "newChat": "New Agent"
+      },
+      "agentHost": {
+        "schemaRevision": "1",
+        "service": "agent.v1.AgentHostService",
+        "callerClientType": "glass"
+      }
+    },
+    {
+      "id": "3.30",
+      "match": "^3\\.30\\.",
+      "notes": "3.30.14 only needed developmentTooling flipped. Later 3.30 builds may still match the cdpPort gate.",
+      "gates": [
+        {
+          "name": "cdpPort-gate",
+          "present": [
+            "rawRemoteDebuggingPortSwitch"
+          ],
+          "re": "function ([\\w$]+)\\(\\{rawRemoteDebuggingPortSwitch:([\\w$]+),applicationName:([\\w$]+)\\}\\)\\{if\\(!\\(![\\w$]+\\.developmentTooling\\|\\|\\3!==\"cursor-dev\"\\)\\)return ([\\w$]+)\\(\\2\\)\\}",
+          "to": "function $1({rawRemoteDebuggingPortSwitch:$2,applicationName:$3}){return $4($2) /*CDP-LAB cdpPort*/}"
+        },
+        {
+          "name": "developmentTooling",
+          "present": [
+            "developmentTooling:!1"
+          ],
+          "replace": {
+            "from": "developmentTooling:!1",
+            "to": "developmentTooling:!0 /*CDP-LAB flip*/"
+          }
+        }
+      ],
+      "ui": {
+        "windowUrl": "workbench\\.html",
+        "composer": "[data-composer-id]",
+        "editor": "[data-lexical-editor=\"true\"], .aislash-editor-input",
+        "transcriptRow": "[data-message-id]",
+        "conversation": ".conversations",
+        "loggedOut": "[data-component=\"logged-out-glass-screen\"]",
+        "chatTab": "[id^=\"tab-chat-title-\"]",
+        "sidebarRow": "a[data-perf-id=\"glass-sidebar-agent-row\"]",
+        "sendButton": "button[aria-label=\"Send message\"]",
+        "toolbar": "[data-component=\"prompt-input-toolbar-right\"]",
+        "newChat": "New Agent"
+      },
+      "agentHost": {
+        "schemaRevision": "1",
+        "service": "agent.v1.AgentHostService",
+        "callerClientType": "glass"
+      }
+    }
+  ],
+  "versions": [
+    {
+      "version": "3.35.11",
+      "commit": "5f33098fd15d430a926ed47b4670d4ee2d1ee805",
+      "family": "3.35",
+      "inspected": [
+        "linux-deb",
+        "win32-main.js"
+      ],
+      "notes": "Latest published 2026-12-20. Daily Windows install on gundam inspect PASS and patch applied. Gate shapes match 3.35.4 with different minified names (Skt, Nyt, A_, Tae, uMt, Dyt, $h)."
+    },
+    {
+      "version": "3.35.4",
+      "commit": "212f328bc5d0111a7380463c78912885b648b440",
+      "family": "3.35",
+      "verified": [
+        "win32-cdp",
+        "win32-send",
+        "win32-agent-host-read",
+        "win32-agent-host-ask"
+      ],
+      "notes": "Daily Windows install on gundam. Outside SendMessage works when clientInstanceId and glass caller headers are omitted and requestedModel is grok-4.7."
+    },
+    {
+      "version": "3.32.10",
+      "family": "3.32",
+      "inspected": [
+        "win32-main.js"
+      ],
+      "notes": "Lab copy from 2026-11-29."
+    },
+    {
+      "version": "3.30.14",
+      "family": "3.30",
+      "inspected": [
+        "win32-backup"
+      ],
+      "notes": "Previous daily install. Backup already carries the developmentTooling flip."
+    }
+  ]
+}
