@@ -7,7 +7,8 @@ Schema revision is also `"1"` on extracted 3.35.11 `daemon.cjs`.
 This is the wire protocol the window itself uses. A plain Node process can speak it.
 Read methods work. Outside `SendMessage` completes when the caller omits `clientInstanceId`,
 sends no glass identity headers, and passes `requestedModel` `grok-4.7`. The reply is then
-readable from the session jsonl. See [Sending](#sending-a-user-turn).
+readable from the session jsonl, or from session blobs when the session was created through the daemon.
+See [Sending](#sending-a-user-turn).
 
 ## Transport
 
@@ -84,6 +85,7 @@ The daemon records these and copies them onto the inference request:
 | `WatchSessions` | stream opened, first event a session snapshot |
 | `WatchSessionTurnLifecycle` | stream opened, first event `{"ready":{}}` |
 | `AttachSession` | stream opened. Idle session replayed `conversationState` then `turnSettled` |
+| `GetSessionBlobs` | 200 on 2026-12-21. Base64 ids from `rootPromptMessagesJson` returned the host-native scratch messages, including assistant `pong-queue-b` |
 | `GetHistoryTree` | 501 `getHistoryTree is not supported on this host` (`NO_TREE`) |
 | `ListWorkspaces` | 501 `This computer cannot list workspaces yet` |
 
@@ -151,7 +153,14 @@ Completed turns write:
 
 `reply` reads the last assistant text from that file. `ask` polls it after `SendMessage` and also attaches
 for live `interactionUpdate.textDelta`. Idle `AttachSession` replay of a finished turn currently shows
-`conversationState` then `turnSettled`, without the earlier `textDelta`s, so the jsonl is the durable copy.
+`conversationState` then `turnSettled`, without the earlier `textDelta`s, so the jsonl is the durable copy
+for a window chat.
+
+A session created with `CreateSession` (`origin: host-native`) does not write that jsonl. Its durable copy is
+the session blob store. `conversationState.rootPromptMessagesJson` lists the blob ids as base64. Pass those
+ids to `GetSessionBlobs`; each `blobs[].data` is base64 JSON with `role` and `content[].text`. Verified
+2026-12-21 on scratch session `2a5d1dce-b5ea-4ac7-9528-21d7266a9ecb`: replies `pong-noswitch`,
+`pong-queue-a`, and `pong-queue-b`.
 
 ## Event shapes used by a client
 
@@ -177,7 +186,8 @@ A user message shows up as:
 ```
 
 `conversationState.rootPromptMessagesJson` holds blob ids, not the transcript text.
-The readable transcript for a completed turn is also written under
+Fetch those ids with `GetSessionBlobs` to read the messages. A window chat also writes the readable
+transcript under
 `%USERPROFILE%\.grok\agent-host-daemon\projects\<workspace>\agent-transcripts\<sessionId>\<sessionId>.jsonl`.
 Failed host-send turns in this drill did not add a jsonl line.
 

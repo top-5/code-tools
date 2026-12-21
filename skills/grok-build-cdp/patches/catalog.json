@@ -63,6 +63,7 @@
         "chatTab": "[id^=\"tab-chat-title-\"]",
         "sidebarRow": "a[data-perf-id=\"glass-sidebar-agent-row\"]",
         "sendButton": "[data-component=\"prompt-input-toolbar-right\"] button[aria-label=\"Send message\"]",
+        "stopButton": "[data-component=\"prompt-input-toolbar-right\"] button[aria-label=\"Stop generation\"]",
         "toolbar": "[data-component=\"prompt-input-toolbar-right\"]",
         "newChat": "New Agent"
       },

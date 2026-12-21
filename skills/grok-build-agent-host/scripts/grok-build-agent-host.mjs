@@ -6,10 +6,12 @@
 //
 //   node grok-build-agent-host.mjs info                         daemon version, pid, schema revision, running sessions
 //   node grok-build-agent-host.mjs sessions [--all] [--limit N] list sessions (default: active only; --all includes idle)
+//   node grok-build-agent-host.mjs create [--workspace path]    CreateSession; prints the new session id
 //   node grok-build-agent-host.mjs watch [--seconds 30]         stream turn started/settled events for all sessions
-//   node grok-build-agent-host.mjs send <sessionId> "text"      SendMessage; prints turnId. HTTP 200 is acceptance
-//   node grok-build-agent-host.mjs ask <sessionId> "text" [--seconds 120]  send, then wait for the reply out of process
-//   node grok-build-agent-host.mjs reply <sessionId>            last assistant text from the transcript or AttachSession
+//   node grok-build-agent-host.mjs send <sessionId> "text" [--force]  SendMessage; prints turnId. HTTP 200 is acceptance
+//   node grok-build-agent-host.mjs ask <sessionId> "text" [--seconds 120] [--force]  send, then wait for the reply out of process
+//        default send queues if the session is busy; --force interrupts the running turn first
+//   node grok-build-agent-host.mjs reply <sessionId>            last assistant text from jsonl, session blobs, or AttachSession
 //   node grok-build-agent-host.mjs attach <sessionId> [--seconds 30]  stream that session's events
 //   node grok-build-agent-host.mjs interrupt <sessionId> <turnId> [reason]
 //   node grok-build-agent-host.mjs drill                        read-only: info + sessions + 5 s watch
@@ -27,7 +29,7 @@ import crypto from "node:crypto";
 import { fileURLToPath } from "node:url";
 
 const argv = process.argv.slice(2);
-const VALUE_OPTS = new Set(["--pipe", "--limit", "--seconds"]);
+const VALUE_OPTS = new Set(["--pipe", "--limit", "--seconds", "--workspace"]);
 const positional = argv.filter((a, i) => !a.startsWith("--") && !VALUE_OPTS.has(argv[i - 1]));
 const cmd = positional[0] ?? "info";
 const opt = (n, d) => { const i = argv.indexOf(n); return i >= 0 ? argv[i + 1] : d; };
@@ -240,6 +242,53 @@ function lastAssistantFromJsonl(sessionId) {
   return { source: f, text: "" };
 }
 
+function assistantTextFromBlob(data) {
+  if (!data) return "";
+  let text = "";
+  try { text = Buffer.from(data, "base64").toString("utf8"); } catch { text = String(data); }
+  const jsonStart = text.indexOf("{");
+  if (jsonStart < 0) return "";
+  try {
+    const obj = JSON.parse(text.slice(jsonStart));
+    if (obj.role !== "assistant") return "";
+    return (Array.isArray(obj.content) ? obj.content : []).filter((c) => c.type === "text").map((c) => c.text).join("");
+  } catch {
+    return "";
+  }
+}
+
+async function conversationBlobIds(sessionId) {
+  let ids = [];
+  await attach(sessionId, 8, (e) => {
+    if (e.conversationState?.rootPromptMessagesJson?.length) {
+      ids = e.conversationState.rootPromptMessagesJson;
+      return true;
+    }
+  });
+  return ids;
+}
+
+async function lastAssistantFromBlobs(sessionId) {
+  const ids = await conversationBlobIds(sessionId);
+  if (!ids.length) return null;
+  const r = await unary("GetSessionBlobs", { sessionId, blobIds: ids, maxResponseBytes: 4_000_000 });
+  if (r.status !== 200) return null;
+  let text = "";
+  for (const blob of r.body.blobs ?? []) {
+    const next = assistantTextFromBlob(blob.data);
+    if (next) text = next;
+  }
+  return { source: `blobs:${sessionId}`, text };
+}
+
+async function lastAssistant(sessionId) {
+  const jsonl = lastAssistantFromJsonl(sessionId);
+  if (jsonl?.text) return jsonl;
+  const blobs = await lastAssistantFromBlobs(sessionId);
+  if (blobs?.text) return blobs;
+  return jsonl ?? blobs;
+}
+
 async function collectTurn(sessionId, turnId, seconds, beforeReply = "") {
   let live = "";
   let started = !turnId;
@@ -270,7 +319,7 @@ async function collectTurn(sessionId, turnId, seconds, beforeReply = "") {
   }
   attached.close();
   await Promise.race([attached, new Promise((r) => setTimeout(r, 500))]);
-  if (!reply) reply = live || lastAssistantFromJsonl(sessionId)?.text || "";
+  if (!reply) reply = live || (await lastAssistant(sessionId))?.text || "";
   if (reply === beforeReply) reply = "";
   return { reply, settled };
 }
@@ -289,24 +338,63 @@ async function sessionModel(sessionId) {
   return models.body.defaultModelId ? { modelId: models.body.defaultModelId } : undefined;
 }
 
+function workspacePaths() {
+  const paths = [];
+  for (let i = 0; i < argv.length; i++) if (argv[i] === "--workspace" && argv[i + 1]) paths.push(argv[i + 1]);
+  return paths.length ? paths : [process.cwd()];
+}
+
+async function createSession() {
+  const sessionId = crypto.randomUUID();
+  const paths = workspacePaths();
+  const r = await unary("CreateSession", { sessionId, sessionOptions: { workspacePaths: paths }, local: {} });
+  if (r.status !== 200) throw new Error(`CreateSession HTTP ${r.status}: ${JSON.stringify(r.body)}`);
+  const has = await unary("HasSession", { sessionId });
+  if (has.status !== 200 || has.body?.exists !== true) throw new Error(`CreateSession returned 200 but HasSession is ${JSON.stringify(has.body)}`);
+  console.log(sessionId);
+  return true;
+}
+
+async function waitUntilIdle(sessionId, ms = 30000) {
+  const until = Date.now() + ms;
+  while (Date.now() < until) {
+    const row = await sessionRow(sessionId);
+    if (!row?.runningTurnId) return row;
+    await new Promise((r) => setTimeout(r, 400));
+  }
+  throw new Error(`session ${sessionId} is still running after interrupt`);
+}
+
+async function forceIdle(sessionId) {
+  const row = await sessionRow(sessionId);
+  const turnId = row?.runningTurnId;
+  if (!turnId) return;
+  console.log(`FORCE interrupt session=${sessionId} turn=${turnId}`);
+  await interrupt(sessionId, turnId, "force send");
+  await waitUntilIdle(sessionId);
+}
+
 async function send(sessionId, text) {
   if (!sessionId || !text) throw new Error('usage: send <sessionId> "text"');
+  if (argv.includes("--force")) await forceIdle(sessionId);
   const requestedModel = await sessionModel(sessionId);
   const r = await unary("SendMessage", {
     sessionId, text, messageId: crypto.randomUUID(),
     ...(requestedModel ? { requestedModel, modelId: requestedModel.modelId } : {}),
   });
   if (r.status !== 200) throw new Error(`SendMessage HTTP ${r.status}: ${JSON.stringify(r.body)}`);
-  console.log(`ACCEPTED session=${sessionId} turn=${r.body.turnId} deliveredAs=${r.body.deliveredAs ?? ""} model=${requestedModel?.modelId ?? ""}`);
+  const delivered = r.body.deliveredAs ?? "";
+  const queued = /QUEUE/i.test(delivered);
+  console.log(`ACCEPTED session=${sessionId} turn=${r.body.turnId} deliveredAs=${delivered} ${queued ? "QUEUED" : "SUBMITTED"} model=${requestedModel?.modelId ?? ""}`);
   return r.body;
 }
 
 async function reply(sessionId) {
   if (!sessionId) throw new Error("usage: reply <sessionId>");
-  const jsonl = lastAssistantFromJsonl(sessionId);
-  if (jsonl?.text) {
-    console.log(`source=jsonl ${jsonl.source}`);
-    console.log(jsonl.text);
+  const stored = await lastAssistant(sessionId);
+  if (stored?.text) {
+    console.log(`source=${stored.source.startsWith("blobs:") ? "blobs" : "jsonl"} ${stored.source}`);
+    console.log(stored.text);
     return true;
   }
   const collected = await collectTurn(sessionId, null, Number(opt("--seconds", 8)));
@@ -315,16 +403,16 @@ async function reply(sessionId) {
     console.log(collected.reply);
     return true;
   }
-  if (jsonl) {
-    console.log(`source=jsonl ${jsonl.source}`);
-    console.log(jsonl.text);
-    return jsonl.text.length > 0;
+  if (stored) {
+    console.log(`source=${stored.source.startsWith("blobs:") ? "blobs" : "jsonl"} ${stored.source}`);
+    console.log(stored.text);
+    return stored.text.length > 0;
   }
-  throw new Error("no assistant reply found in the transcript or AttachSession replay");
+  throw new Error("no assistant reply found in the transcript, session blobs, or AttachSession replay");
 }
 
 async function ask(sessionId, text) {
-  const before = lastAssistantFromJsonl(sessionId)?.text ?? "";
+  const before = (await lastAssistant(sessionId))?.text ?? "";
   const accepted = await send(sessionId, text);
   const seconds = Number(opt("--seconds", 120));
   const collected = await collectTurn(sessionId, accepted.turnId, seconds, before);
@@ -332,8 +420,8 @@ async function ask(sessionId, text) {
   console.log(`SETTLED ${outcome} ${collected.settled?.detail ?? ""}`.trim());
   if (collected.settled?.outcome === "AGENT_HOST_TURN_OUTCOME_COMPLETED") {
     if (!collected.reply) {
-      const jsonl = lastAssistantFromJsonl(sessionId);
-      if (jsonl?.text) collected.reply = jsonl.text;
+      const stored = await lastAssistant(sessionId);
+      if (stored?.text) collected.reply = stored.text;
     }
     if (collected.reply) {
       console.log("REPLY:");
@@ -360,8 +448,8 @@ async function drill() {
   await watch(5, () => { events++; });
   console.log(`PASS  WatchTurns stream open for 5 s  events=${events}`);
   const scratch = "4964f0be-7eed-484d-98a3-cc85f4947a23";
-  const jsonl = lastAssistantFromJsonl(scratch);
-  if (jsonl?.text) console.log(`PASS  reply readable out of process  ${jsonl.text}`);
+  const stored = await lastAssistant(scratch);
+  if (stored?.text) console.log(`PASS  reply readable out of process  ${stored.text}`);
   else console.log("note: scratch transcript reply not found; skip reply check");
   const ok = list.length > 0;
   console.log(ok ? "\nRESULT: PASS" : "\nRESULT: FAIL");
@@ -373,6 +461,7 @@ try {
   let ok = true;
   if (cmd === "info") { const i = await info(); const { capabilities, buildIdentity, ...rest } = i; console.log(JSON.stringify(rest, null, 1)); console.log(`capabilities: ${(capabilities ?? []).length}`); }
   else if (cmd === "sessions") printSessions(await sessions());
+  else if (cmd === "create") ok = await createSession();
   else if (cmd === "watch") await watch(Number(opt("--seconds", 30)));
   else if (cmd === "send") await send(positional[1], positional.slice(2).join(" "));
   else if (cmd === "ask") ok = await ask(positional[1], positional.slice(2).join(" "));
@@ -380,6 +469,6 @@ try {
   else if (cmd === "attach") await attach(positional[1], Number(opt("--seconds", 30)));
   else if (cmd === "interrupt") await interrupt(positional[1], positional[2], positional.slice(3).join(" ") || undefined);
   else if (cmd === "drill") ok = await drill();
-  else throw new Error(`unknown command ${cmd}; use info | sessions | watch | attach | send | ask | reply | interrupt | drill`);
+  else throw new Error(`unknown command ${cmd}; use info | sessions | create | watch | attach | send | ask | reply | interrupt | drill`);
   process.exitCode = ok ? 0 : 1;
 } catch (e) { console.error("ERROR " + e.message); process.exitCode = 1; }

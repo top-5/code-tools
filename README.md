@@ -8,10 +8,10 @@ send a message through the window, and talk to the agent host daemon from anothe
 | Skill | What it does | Needs |
 |---|---|---|
 | [`grok-build-cdp`](skills/grok-build-cdp/SKILL.md) | Version-aware JSON catalog of CDP patches for recent 3.30 / 3.32 / 3.35 builds. Patches the installed app so every plain launch listens for CDP on `127.0.0.1:9334`, then runs a read-only drill proving the agent screen is reachable. Follows the latest published release when the gates still match. Windows and Linux. | nothing |
-| [`grok-build-send`](skills/grok-build-send/SKILL.md) | Lists CDP windows and sidebar chats, switches to a named session, types a message, and presses Send. Refuses to overwrite a draft or click while generating, and confirms the new user row. | CDP |
+| [`grok-build-send`](skills/grok-build-send/SKILL.md) | Lists CDP windows and sidebar chats, switches to a named session, types a message, and presses Send. Refuses to overwrite a draft or click while generating, and confirms the new user row. Optional `--no-switch`, `--queue`, and `--force`. | CDP |
 | [`grok-build-agent-host`](skills/grok-build-agent-host/SKILL.md) | Talks to the agent host daemon over its local socket: list sessions, watch turns, send to a session id, and retrieve the assistant reply out of process. Full protocol in [`PROTOCOL.md`](skills/grok-build-agent-host/PROTOCOL.md). | the app running |
 
-Patch catalog: [`patches/catalog.json`](patches/catalog.json).
+Patch catalog: [`patches/catalog.json`](patches/catalog.json). Examples: [`examples/`](examples/README.md). Security: [`SECURITY.md`](SECURITY.md).
 
 ## Install
 
@@ -41,8 +41,13 @@ node skills/grok-build-send/scripts/grok-build-send.mjs send "your message" --se
 # 3. agent host daemon, no window switch
 node skills/grok-build-agent-host/scripts/grok-build-agent-host.mjs drill
 node skills/grok-build-agent-host/scripts/grok-build-agent-host.mjs sessions --all
+node skills/grok-build-agent-host/scripts/grok-build-agent-host.mjs create --workspace .
 node skills/grok-build-agent-host/scripts/grok-build-agent-host.mjs ask <sessionId> "your message"
 node skills/grok-build-agent-host/scripts/grok-build-agent-host.mjs reply <sessionId>
+
+node examples/cdp/run.mjs
+node examples/send/run.mjs
+node examples/agent-host/run.mjs
 ```
 
 `verify` on a signed-in Windows 3.35.4 window:
@@ -72,7 +77,7 @@ app update, because the installer overwrites that file.
 - Verified on Windows 11 with 3.35.4 (CDP, window send, agent-host ask/reply). Windows 3.35.11 daily install: catalog inspect PASS and patch applied. Extracted Linux 3.35.11: catalog inspect and patch. The agent host drill ran on Windows.
 - The app executable is not modified.
 - CDP on localhost, and the daemon socket for your user, let local processes read and drive the agent. Use
-  these skills only on machines where that is acceptable.
+  these skills only on machines where that is acceptable. Details: [`SECURITY.md`](SECURITY.md).
 - Not affiliated with or endorsed by the makers of Grok Build or Cursor.
 
 ## License

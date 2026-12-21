@@ -1,6 +1,6 @@
 ---
 name: grok-build-agent-host
-description: Talk to the Grok Build agent host daemon from any local process, with no CDP and no window. List agent sessions, watch turns, send a message to a session, and retrieve the assistant reply out of process from the transcript or AttachSession. Windows verified on 3.35.4; Linux socket path documented.
+description: Talk to the Grok Build agent host daemon from any local process, with no CDP and no window. Create a session, list agent sessions, watch turns, send a message to a session, and retrieve the assistant reply out of process from the transcript, session blobs, or AttachSession. Windows verified on 3.35.4 and 3.35.11; Linux socket path documented.
 ---
 
 # Grok Build agent host: sessions, turns, messages from outside the app
@@ -21,10 +21,11 @@ Script: `scripts/grok-build-agent-host.mjs` (Node >= 22, no dependencies).
 ```
 node grok-build-agent-host.mjs info
 node grok-build-agent-host.mjs sessions [--all] [--limit 20]
+node grok-build-agent-host.mjs create [--workspace path]
 node grok-build-agent-host.mjs watch [--seconds 30]
 node grok-build-agent-host.mjs attach <sessionId> [--seconds 30]
-node grok-build-agent-host.mjs send <sessionId> "text"
-node grok-build-agent-host.mjs ask <sessionId> "text" [--seconds 120]
+node grok-build-agent-host.mjs send <sessionId> "text" [--force]
+node grok-build-agent-host.mjs ask <sessionId> "text" [--seconds 120] [--force]
 node grok-build-agent-host.mjs reply <sessionId>
 node grok-build-agent-host.mjs interrupt <sessionId> <turnId> [reason]
 node grok-build-agent-host.mjs drill
@@ -96,7 +97,7 @@ Two paths can put a user message into a chat and get the answer back.
 | Path | What it does |
 |---|---|
 | CDP (`grok-build-send`) | Switches the window to the target chat, types, presses Send, can wait for the assistant row. |
-| Agent host (`ask` / `reply`) | Sends to a session id with no window switch. Reads the reply from the session jsonl, or from live `AttachSession` `textDelta`s. |
+| Agent host (`ask` / `reply`) | Sends to a session id with no window switch. Reads the reply from the session jsonl, from `GetSessionBlobs` for a host-created session, or from live `AttachSession` `textDelta`s. |
 
 Outside `SendMessage` recipe that completed on 3.35.4:
 
@@ -109,13 +110,16 @@ node <skill>/scripts/grok-build-agent-host.mjs ask <sessionId> "reply with the s
 node <skill>/scripts/grok-build-agent-host.mjs reply <sessionId>
 ```
 
-`ask` prints `ACCEPTED` with the `turnId`, then waits until the jsonl assistant line changes or the turn settles.
-`reply` prints the last assistant text. Completed turns are written under
+`ask` prints `ACCEPTED` with the `turnId`, then waits until the stored assistant text changes or the turn settles.
+`reply` prints the last assistant text. Window chats write
 `%USERPROFILE%\.grok\agent-host-daemon\projects\<workspace>\agent-transcripts\<sessionId>\<sessionId>.jsonl`.
-Idle `AttachSession` replay of a finished turn currently shows `conversationState` then `turnSettled`, so the
-jsonl is the reliable out-of-process transcript. A live attach during the turn can see `interactionUpdate.textDelta`.
+A session created through the daemon (`create`) keeps the conversation in session blobs instead. `reply` then
+reads `AttachSession` `conversationState.rootPromptMessagesJson` and fetches those ids with `GetSessionBlobs`.
+Idle `AttachSession` replay of a finished turn currently shows `conversationState` then `turnSettled`, without
+the earlier `textDelta`s. A live attach during the turn can see `interactionUpdate.textDelta`.
 
 HTTP 200 from `SendMessage` is acceptance. `ask` is the command that waits for the reply.
+A busy session queues the new turn (`deliveredAs` contains `QUEUE`). `--force` interrupts `runningTurnId` first, then sends.
 
 A message sent this way is a normal user turn in that session. Do not use it to approve actions on someone's
 behalf, and do not interrupt turns you did not start. Use a scratch session for drills.

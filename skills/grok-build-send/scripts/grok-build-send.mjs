@@ -8,13 +8,18 @@
 //   node grok-build-send.mjs new-chat                  open a new chat and wait for its empty composer
 //   node grok-build-send.mjs send "text" [--session id] [--chat title] [--window id|title]
 //        [--new-chat] [--wait-idle 600] [--wait-reply 120] [--dry-run]
+//        [--no-switch] [--queue] [--force]
 //
 // send refuses when the composer already holds a draft, waits while the chat is generating (the button
 // reads "Stop generation"), inserts the text as real input, presses Send, and confirms the text shows up
 // as a new user row in the transcript. --wait-reply then waits for the assistant row. Exit 0 on success.
+// --no-switch sends through the agent host when the target chat is not on screen.
+// --queue does the same while the target is generating, because the window then shows Stop, not Send.
+// --force interrupts a running turn first. Defaults stay the guarded CDP path.
 
 import fs from "node:fs";
 import path from "node:path";
+import { spawnSync } from "node:child_process";
 import { fileURLToPath } from "node:url";
 
 const argv = process.argv.slice(2);
@@ -41,6 +46,7 @@ const UI = CATALOG?.families?.[0]?.ui ?? {
   editor: ".ui-prompt-input-editor__input[contenteditable=\"true\"]",
   toolbar: "[data-component=\"prompt-input-toolbar-right\"]",
   sendButton: "[data-component=\"prompt-input-toolbar-right\"] button[aria-label=\"Send message\"]",
+  stopButton: "[data-component=\"prompt-input-toolbar-right\"] button[aria-label=\"Stop generation\"]",
   chatTab: "[id^=\"tab-chat-title-\"]",
   sidebarRow: "a[data-perf-id=\"glass-sidebar-agent-row\"]",
   newChat: "New Agent",
@@ -179,19 +185,96 @@ async function waitReply(cdp, beforeAssistant) {
   throw new Error("timed out waiting for the assistant reply");
 }
 
+function hostScript() {
+  const candidates = [
+    path.join(SCRIPT_DIR, "..", "..", "grok-build-agent-host", "scripts", "grok-build-agent-host.mjs"),
+    path.join(SCRIPT_DIR, "..", "..", "..", "skills", "grok-build-agent-host", "scripts", "grok-build-agent-host.mjs"),
+  ];
+  const found = candidates.find((p) => fs.existsSync(p));
+  if (!found) throw new Error("grok-build-agent-host script not found");
+  return found;
+}
+
+function runHost(args) {
+  const r = spawnSync(process.execPath, [hostScript(), ...args], { encoding: "utf8" });
+  if (r.stdout) process.stdout.write(r.stdout);
+  if (r.stderr) process.stderr.write(r.stderr);
+  if (r.status) throw new Error(`agent-host ${args[0]} failed`);
+}
+
+async function resolveTargetSession(cdp) {
+  const session = opt("--session");
+  if (session) return session;
+  const hit = await resolveSession(cdp);
+  if (hit?.sessionId) return hit.sessionId;
+  return (await state(cdp)).sessionId;
+}
+
+async function sendThroughHost(sessionId, reason) {
+  if (!sessionId) throw new Error("no session id for agent-host send");
+  const wait = Number(opt("--wait-reply", 0));
+  console.log(`host ${reason} session=${sessionId}`);
+  if (argv.includes("--dry-run")) {
+    console.log(`dry run: would ${wait ? "ask" : "send"} through the agent host`);
+    return true;
+  }
+  const args = [wait ? "ask" : "send", sessionId, TEXT];
+  if (wait) args.push("--seconds", String(wait));
+  if (argv.includes("--force")) args.push("--force");
+  runHost(args);
+  return true;
+}
+
+async function stopGenerating(cdp) {
+  const stopFinder = `[...document.querySelectorAll(${JSON.stringify(UI.stopButton || '[aria-label="Stop generation"]')})].find((b) => b.offsetParent !== null && !b.disabled)`;
+  if (!(await evaluate(cdp, `!!(${stopFinder})`))) throw new Error('chat is generating but no "Stop generation" button is visible');
+  console.log("force: Stop generation");
+  await clickElement(cdp, stopFinder);
+  const until = Date.now() + Number(opt("--wait-idle", 600)) * 1000;
+  let s = await state(cdp);
+  while (s.generating && Date.now() < until) { await sleep(500); s = await state(cdp); }
+  if (s.generating) throw new Error("chat is still generating after Stop generation");
+  return s;
+}
+
 async function send(cdp) {
   if (!TEXT) throw new Error('usage: send "text"');
+  if (argv.includes("--queue") && argv.includes("--force")) throw new Error("--queue and --force cannot be combined");
+  if (argv.includes("--new-chat") && (argv.includes("--no-switch") || argv.includes("--queue"))) {
+    throw new Error("--new-chat cannot be combined with --no-switch or --queue");
+  }
+
+  const noSwitch = argv.includes("--no-switch");
+  const queue = argv.includes("--queue");
+  const force = argv.includes("--force");
   if (argv.includes("--new-chat")) await newChat(cdp);
-  else await focusTarget(cdp);
+
+  const targetSession = argv.includes("--new-chat") ? (await state(cdp)).sessionId : await resolveTargetSession(cdp);
   let s = await state(cdp);
+  const targetVisible = !targetSession || s.sessionId === targetSession;
+
+  if (!argv.includes("--new-chat") && ((noSwitch && !targetVisible) || (queue && (!targetVisible || s.generating)))) {
+    return sendThroughHost(targetSession, queue && s.generating ? "queue" : "send");
+  }
+
+  if (!argv.includes("--new-chat") && !noSwitch) await focusTarget(cdp);
+  s = await state(cdp);
   if (!s.editor) throw new Error("no visible prompt editor (is a chat open and signed in?)");
   if (s.draft) throw new Error(`composer already holds a draft (${s.draft.length} chars); not overwriting it`);
+  if (argv.includes("--dry-run")) {
+    if (s.generating && force) console.log("dry run: would click Stop generation, then insert text and press Send");
+    else if (s.generating && queue) console.log("dry run: would queue through the agent host");
+    else if (s.generating) console.log("dry run: chat is generating; default send would wait, then refuse");
+    else console.log("dry run: would insert text and press Send");
+    return true;
+  }
+  if (s.generating && force) s = await stopGenerating(cdp);
   const waitIdle = Number(opt("--wait-idle", 600)) * 1000;
   const until = Date.now() + waitIdle;
   while (s.generating && Date.now() < until) { await sleep(2000); s = await state(cdp); }
+  if (s.generating && queue) return sendThroughHost(s.sessionId || targetSession, "queue");
   if (s.generating) throw new Error("chat is still generating (button reads Stop generation); not sending");
   console.log(`chat="${s.chat}" session=${s.sessionId ?? ""} buttons=[${s.buttons.join(" | ")}] rows=${s.humanRows}`);
-  if (argv.includes("--dry-run")) { console.log("dry run: would insert text and press Send"); return true; }
 
   const before = s.humanRows;
   const beforeAssistant = s.lastAssistant;

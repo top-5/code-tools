@@ -1,6 +1,6 @@
 ---
 name: grok-build-send
-description: Drive a Grok Build window over the CDP port opened by the grok-build-cdp skill. List window targets and sidebar chats, switch to a named session, type a message, and press Send. Works while the window is unfocused. Refuses to overwrite a draft or to click while the chat is generating, and confirms the message landed as a new user row. Windows and Linux. Use to deliver a prompt, a drill message, or a follow-up into a chosen Grok Build chat from a script or another agent.
+description: Drive a Grok Build window over the CDP port opened by the grok-build-cdp skill. List window targets and sidebar chats, switch to a named session, type a message, and press Send. Optional --no-switch, --queue, and --force cover session-id send, busy-chat queue, and interrupt-then-send without changing the guarded defaults. Works while the window is unfocused. Refuses to overwrite a draft or to click while the chat is generating, and confirms the message landed as a new user row. Windows and Linux. Use to deliver a prompt, a drill message, or a follow-up into a chosen Grok Build chat from a script or another agent.
 ---
 
 # Grok Build: CDP control of a target chat
@@ -15,6 +15,7 @@ scripts/grok-build-send.mjs read [--session id]
 scripts/grok-build-send.mjs new-chat
 scripts/grok-build-send.mjs send "text" [--session id] [--chat title] [--window id|title]
        [--new-chat] [--wait-idle 600] [--wait-reply 120] [--dry-run] [--port 9334]
+       [--no-switch] [--queue] [--force]
 ```
 
 ## Targets
@@ -48,6 +49,19 @@ The window is driven through CDP `Input` events, which do not need window focus.
 
 `new-chat` clicks the sidebar button `aria-label="New Agent"` and waits for an empty composer with no user rows.
 
+## Optional flags
+
+Defaults stay the guarded CDP path above. These flags are off unless passed.
+
+| Flag | What it does |
+|---|---|
+| `--no-switch` | If `--session` / `--chat` is not the chat on screen, send through `grok-build-agent-host` instead of clicking the sidebar. The visible chat stays put. |
+| `--queue` | If the target is generating, send through the agent host. The daemon queues the turn. The window shows `Stop generation` while busy, so CDP has no Send button to press. |
+| `--force` | Interrupt the running turn first, then send. CDP clicks `Stop generation`. The host path calls `InterruptTurn`. Do not combine with `--queue`. |
+
+`--wait-reply` with a host send runs `ask`, so the reply still comes back out of process.
+`--dry-run` prints the chosen path and does not type, click, stop, or send.
+
 ## Drill
 
 ```bash
@@ -72,8 +86,9 @@ Reconfirmed 2026-12-20 on the same Windows 3.35.4 window: a new chat received
 
 ## Limits
 
-- `--session` / `--chat` switch the visible chat. Use them when the target is not already on screen.
+- `--session` / `--chat` switch the visible chat unless `--no-switch` is set.
 - Multi-line text: `Input.insertText` keeps newlines; sending is still one click.
 - Linux: same CDP calls; not yet drilled on a signed-in Linux window.
 - A message sent this way is a normal user turn in that chat. Do not use it to approve actions on someone's behalf.
-- To send and read the reply with no window switch, use `grok-build-agent-host` `ask` / `reply`.
+- `--force` interrupts a turn. Use it only on a scratch chat, and only when that interrupt is intended.
+- Direct host `ask` / `reply` remain the path when no window is involved at all.
