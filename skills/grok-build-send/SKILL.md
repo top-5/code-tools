@@ -8,6 +8,9 @@ description: Drive a Grok Build window over the CDP port opened by the grok-buil
 Prerequisite: CDP is on (`grok-build-cdp` skill; `verify` passes). Node >= 22, no dependencies.
 Selectors come from `patches/catalog.json` for the 3.35 family, with older-build fallbacks in the same list.
 
+Upstream: https://chromedevtools.github.io/devtools-protocol/tot/Input/ and
+https://chromedevtools.github.io/devtools-protocol/tot/Runtime/#method-evaluate
+
 ```
 scripts/grok-build-send.mjs targets
 scripts/grok-build-send.mjs state [--session id] [--chat title] [--window id|title]

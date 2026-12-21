@@ -9,6 +9,10 @@ Grok Build is the Cursor desktop app. Chromium inside it still has CDP, but the 
 `--remote-debugging-port`. This skill patches one file, `resources/app/out/main.js`, so a plain launch listens
 on `127.0.0.1:9334`, and then verifies that the agent screen is readable through that port.
 
+Upstream protocol: https://chromedevtools.github.io/devtools-protocol/
+Live catalog after the patch: `http://127.0.0.1:9334/json/protocol`
+Discovery: `http://127.0.0.1:9334/json/version` and `/json/list`
+
 Patches live in a structured JSON catalog, `patches/catalog.json` (also copied at the repo root). Each family
 holds the gate regexes, UI selectors, and agent-host schema for that line of builds. A new published version
 is supported as soon as its `main.js` still matches a family; add a version row, or a new family if the gates

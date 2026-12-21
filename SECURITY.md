@@ -17,9 +17,11 @@ Once that port is open, a local client can:
 
 - list window targets and read the live DOM
 - run JavaScript in the renderer with `Runtime.evaluate`
+- install Runtime bindings and document-start scripts
 - type, click, and switch the visible chat
 - read the composer draft, transcript, and other on-screen state
-- screenshot the window
+- screenshot the window, or stream it with `Page.startScreencast`
+- record renderer HTTP with `Network`, including response bodies
 
 That is window-level control of the signed-in app. It is wider than the agent's own tool list.
 A CDP client does not go through the agent's permission prompts, hooks, or MCP allowlist.

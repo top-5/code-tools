@@ -11,8 +11,17 @@ send a message through the window, and talk to the agent host daemon from anothe
 | [`grok-build-send`](skills/grok-build-send/SKILL.md) | Lists CDP windows and sidebar chats, switches to a named session, types a message, and presses Send. Refuses to overwrite a draft or click while generating, and confirms the new user row. Optional `--no-switch`, `--queue`, and `--force`. | CDP |
 | [`grok-build-agent-host`](skills/grok-build-agent-host/SKILL.md) | Talks to the agent host daemon over its local socket: list sessions, watch turns, send to a session id, and retrieve the assistant reply out of process. Full protocol in [`PROTOCOL.md`](skills/grok-build-agent-host/PROTOCOL.md). | the app running |
 | [`grok-build-terminal`](skills/grok-build-terminal/SKILL.md) | Opens the in-app terminal, types into the xterm, and screenshots just that terminal surface. | CDP |
+| [`grok-build-inspect`](skills/grok-build-inspect/SKILL.md) | Reads composer, generating state, transcript rows, and sidebar chats. Does not click or type. | CDP |
+| [`grok-build-screenshot`](skills/grok-build-screenshot/SKILL.md) | Writes a PNG of the window, or clips one CSS selector. | CDP |
+| [`grok-build-input`](skills/grok-build-input/SKILL.md) | Mouse and keyboard over CDP `Input`. Drill is read-only. | CDP |
+| [`grok-build-cdp-inventory`](skills/grok-build-cdp-inventory/SKILL.md) | Lists version, targets, protocol domains, and the page schema. | CDP |
+| [`grok-build-runtime`](skills/grok-build-runtime/SKILL.md) | Runtime bindings, Debugger, and document-start scripts. | CDP |
+| [`grok-build-network`](skills/grok-build-network/SKILL.md) | Renderer HTTP as host/path only. No headers or bodies. | CDP |
+| [`grok-build-screencast`](skills/grok-build-screencast/SKILL.md) | JPEG frames from `Page.startScreencast`, with a screenshot heartbeat. | CDP |
+| [`grok-build-record`](skills/grok-build-record/SKILL.md) | Periodic screenshots and optional ffmpeg MP4. | CDP |
+| [`grok-build-diagnostics`](skills/grok-build-diagnostics/SKILL.md) | Performance, memory, process types, renderer extras. | CDP |
 
-Patch catalog: [`patches/catalog.json`](patches/catalog.json). Examples: [`examples/`](examples/README.md). Security: [`SECURITY.md`](SECURITY.md).
+Patch catalog: [`patches/catalog.json`](patches/catalog.json). Examples: [`examples/`](examples/README.md). CDP surfaces: [`docs/CDP-SURFACES.md`](docs/CDP-SURFACES.md). Screencast and diagnostics: [`docs/SCREENCAST.md`](docs/SCREENCAST.md). Security: [`SECURITY.md`](SECURITY.md). Upstream protocol: https://chromedevtools.github.io/devtools-protocol/
 
 ## Install
 
@@ -20,9 +29,9 @@ Patch catalog: [`patches/catalog.json`](patches/catalog.json). Examples: [`examp
 npx skills add top-5/grok-build-cdp
 ```
 
-All four skills are installed. Ask the agent, for example, to "enable CDP in Grok Build and verify the agent
+All skills in `skills/` are installed. Ask the agent, for example, to "enable CDP in Grok Build and verify the agent
 screen", "send this message to the Grok Build chat", "ask that Grok Build session and bring the reply back",
-or "open the Grok Build terminal and screenshot just that pane".
+"open the Grok Build terminal and screenshot just that pane", or "inventory the Grok Build CDP domains".
 
 ## Use without an agent
 
@@ -51,6 +60,15 @@ node examples/cdp/run.mjs
 node examples/send/run.mjs
 node examples/agent-host/run.mjs
 node examples/terminal/run.mjs
+node examples/inspect/run.mjs
+node examples/screenshot/run.mjs
+node examples/input/run.mjs
+node examples/inventory/run.mjs
+node examples/runtime/run.mjs
+node examples/network/run.mjs
+node examples/screencast/run.mjs
+node examples/record/run.mjs
+node examples/diagnostics/run.mjs
 ```
 
 `verify` on a signed-in Windows 3.35.4 window:

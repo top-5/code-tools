@@ -9,6 +9,9 @@ Prerequisite: CDP is on (`grok-build-cdp` skill; `verify` passes). Node >= 22, n
 
 This drives the terminal **inside** the Grok Build window. A separate Windows Terminal or console window is a different surface.
 
+Upstream: https://chromedevtools.github.io/devtools-protocol/tot/Input/ and
+https://chromedevtools.github.io/devtools-protocol/tot/Page/#method-captureScreenshot
+
 ```
 scripts/grok-build-terminal.mjs state [--window id|title] [--port 9334]
 scripts/grok-build-terminal.mjs open [--window id|title]
