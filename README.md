@@ -10,6 +10,7 @@ send a message through the window, and talk to the agent host daemon from anothe
 | [`grok-build-cdp`](skills/grok-build-cdp/SKILL.md) | Version-aware JSON catalog of CDP patches for recent 3.30 / 3.32 / 3.35 builds. Patches the installed app so every plain launch listens for CDP on `127.0.0.1:9334`, then runs a read-only drill proving the agent screen is reachable. Follows the latest published release when the gates still match. Windows and Linux. | nothing |
 | [`grok-build-send`](skills/grok-build-send/SKILL.md) | Lists CDP windows and sidebar chats, switches to a named session, types a message, and presses Send. Refuses to overwrite a draft or click while generating, and confirms the new user row. Optional `--no-switch`, `--queue`, and `--force`. | CDP |
 | [`grok-build-agent-host`](skills/grok-build-agent-host/SKILL.md) | Talks to the agent host daemon over its local socket: list sessions, watch turns, send to a session id, and retrieve the assistant reply out of process. Full protocol in [`PROTOCOL.md`](skills/grok-build-agent-host/PROTOCOL.md). | the app running |
+| [`grok-build-terminal`](skills/grok-build-terminal/SKILL.md) | Opens the in-app terminal, types into the xterm, and screenshots just that terminal surface. | CDP |
 
 Patch catalog: [`patches/catalog.json`](patches/catalog.json). Examples: [`examples/`](examples/README.md). Security: [`SECURITY.md`](SECURITY.md).
 
@@ -19,8 +20,9 @@ Patch catalog: [`patches/catalog.json`](patches/catalog.json). Examples: [`examp
 npx skills add top-5/grok-build-cdp
 ```
 
-All three skills are installed. Ask the agent, for example, to "enable CDP in Grok Build and verify the agent
-screen", "send this message to the Grok Build chat", or "ask that Grok Build session and bring the reply back".
+All four skills are installed. Ask the agent, for example, to "enable CDP in Grok Build and verify the agent
+screen", "send this message to the Grok Build chat", "ask that Grok Build session and bring the reply back",
+or "open the Grok Build terminal and screenshot just that pane".
 
 ## Use without an agent
 
@@ -48,6 +50,7 @@ node skills/grok-build-agent-host/scripts/grok-build-agent-host.mjs reply <sessi
 node examples/cdp/run.mjs
 node examples/send/run.mjs
 node examples/agent-host/run.mjs
+node examples/terminal/run.mjs
 ```
 
 `verify` on a signed-in Windows 3.35.4 window:
