@@ -1,6 +1,8 @@
-# Grok Build CDP surfaces
+# Code-family CDP surfaces
 
-Verified on Windows 11, Grok Build 3.35.11, CDP `127.0.0.1:9334`, 2026-12-21.
+Verified on Windows 11, Grok Build 3.35.11 at `127.0.0.1:9334` and VS Code 1.151.1 at `127.0.0.1:9333`, 2026-12-21.
+
+VS Code `/json/list` includes workbench pages plus webview iframes and workers. Grok Build listed two page targets. Generic `code-*` skills target workbench pages (`workbench.html` or `cursor-file://renderer/`).
 
 Upstream protocol: https://chromedevtools.github.io/devtools-protocol/
 
@@ -35,7 +37,7 @@ Chrome's CDP method is `Extensions.loadUnpacked`, and it takes an **unpacked dir
 
 `Runtime.addBinding` works. A page call to the binding name fires `Runtime.bindingCalled` on the CDP socket. `Page.addScriptToEvaluateOnNewDocument` returns an identifier and can be removed. These hooks stay in the renderer until removed or the document reloads.
 
-Skill: [`grok-build-runtime`](../skills/grok-build-runtime/SKILL.md)
+Skill: [`code-runtime`](../skills/code-runtime/SKILL.md)
 
 ## Network and LLM trajectories
 
@@ -47,7 +49,7 @@ For trajectory **text**, use the agent host skill: session jsonl, `AttachSession
 
 Raw LLM request/response recording would need a process or target this CDP port does not currently list.
 
-Skill: [`grok-build-network`](../skills/grok-build-network/SKILL.md)
+Skill: [`code-network`](../skills/code-network/SKILL.md)
 
 ## Chromium utility processes
 
@@ -110,7 +112,7 @@ Trajectory **text** is already available from `grok-build-agent-host` (`reply`, 
 
 Measured rates, record sinks, agent-host demo limits, low-rate mobile viewing, and diagnostics: [SCREENCAST.md](SCREENCAST.md).
 
-Skills: [`grok-build-screencast`](../skills/grok-build-screencast/SKILL.md), [`grok-build-record`](../skills/grok-build-record/SKILL.md), [`grok-build-diagnostics`](../skills/grok-build-diagnostics/SKILL.md). Any streamer must stay on localhost. `Page.startScreenRecording` is not implemented on this build.
+Skills: [`code-screencast`](../skills/code-screencast/SKILL.md), [`code-record`](../skills/code-record/SKILL.md), [`code-diagnostics`](../skills/code-diagnostics/SKILL.md). Any streamer must stay on localhost. `Page.startScreenRecording` is not implemented on this build.
 
 Upstream: https://chromedevtools.github.io/devtools-protocol/tot/Page/#method-startScreencast
 

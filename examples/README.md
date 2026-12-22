@@ -2,18 +2,21 @@
 
 ```bash
 node examples/cdp/run.mjs
+node examples/vscode-cdp/run.mjs
 node examples/send/run.mjs
 node examples/agent-host/run.mjs
 node examples/terminal/run.mjs
 node examples/inspect/run.mjs
-node examples/screenshot/run.mjs
-node examples/input/run.mjs
-node examples/inventory/run.mjs
-node examples/runtime/run.mjs
-node examples/network/run.mjs
-node examples/screencast/run.mjs
-node examples/record/run.mjs
-node examples/diagnostics/run.mjs
+node examples/code-screenshot/run.mjs --port 9334
+node examples/code-input/run.mjs --port 9334
+node examples/code-inventory/run.mjs --port 9334
+node examples/code-runtime/run.mjs --port 9334
+node examples/code-network/run.mjs --port 9334
+node examples/code-screencast/run.mjs --port 9334
+node examples/code-record/run.mjs --port 9334
+node examples/code-diagnostics/run.mjs --port 9334
 ```
+
+Pass `--port` and `--window` when VS Code and Grok Build are both up.
 
 `examples/agent-host/run.mjs --demo` creates a scratch session, sends a one-word ping, and prints the reply.

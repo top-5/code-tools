@@ -131,7 +131,8 @@ behalf, and do not interrupt turns you did not start. Use a scratch session for 
 | Make the window scriptable at all (CDP) | `grok-build-cdp` |
 | List windows and chats, switch the visible chat, type, press Send | `grok-build-send` |
 | Send to a session id and read the reply with no window switch | `grok-build-agent-host` |
-| Read the live screen, screenshot, inventory CDP, Runtime hooks, renderer Network | `grok-build-inspect`, `grok-build-screenshot`, `grok-build-cdp-inventory`, `grok-build-runtime`, `grok-build-network` |
+| Read the live Grok screen | `grok-build-inspect` |
+| Screenshot, inventory, Runtime hooks, renderer Network | `code-screenshot`, `code-inventory`, `code-runtime`, `code-network` |
 
 ## 6. Scope and limits
 

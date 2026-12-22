@@ -1,17 +1,16 @@
 # Security
 
-This repo documents two local control surfaces for the Grok Build desktop app:
+This repo documents local control surfaces for Code-family desktop editors:
 
-1. Chrome DevTools Protocol on `127.0.0.1:9334`, after the CDP patch.
-2. The agent host daemon socket, which the stock app already opens for the signed-in user.
+1. Chrome DevTools Protocol on localhost. VS Code usually uses `127.0.0.1:9333` after `--remote-debugging-port`. Grok Build uses `127.0.0.1:9334` after the CDP patch.
+2. The Grok Build agent host daemon socket, which the stock app already opens for the signed-in user.
 
 Both are local. Neither has a password. Any process running as the same user can use them.
 Do not forward the CDP port or the daemon socket to another machine, a LAN bind, or a tunnel.
 
-## CDP patch
+## CDP
 
-The stock release build refuses `--remote-debugging-port`. The patch edits `resources/app/out/main.js`
-so a plain launch listens on `127.0.0.1:9334`.
+Stock VS Code accepts `--remote-debugging-port`. Grok Build / Cursor release builds refuse that flag. The Grok patch edits `resources/app/out/main.js` so a plain launch listens on `127.0.0.1:9334`.
 
 Once that port is open, a local client can:
 

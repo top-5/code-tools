@@ -1,6 +1,6 @@
 # Screencast, record sinks, and diagnostics
 
-Verified on Windows 11, Grok Build 3.35.11, CDP `127.0.0.1:9334`, 2026-12-21.
+Verified on Windows 11, Grok Build 3.35.11 at `127.0.0.1:9334` and VS Code 1.151.1 at `127.0.0.1:9333`, 2026-12-21. Generic `code-screencast`, `code-record`, and `code-diagnostics` take `--port` and `--window`.
 
 Upstream:
 
@@ -43,7 +43,7 @@ Viewport about 1707 x 1019 CSS pixels. Screencast emits a frame when the composi
 
 ## Record sinks
 
-Skills: [`grok-build-screencast`](../skills/grok-build-screencast/SKILL.md), [`grok-build-record`](../skills/grok-build-record/SKILL.md). Each is a local process that already has CDP.
+Skills: [`code-screencast`](../skills/code-screencast/SKILL.md), [`code-record`](../skills/code-record/SKILL.md). Each is a local process that already has CDP.
 
 | Sink | How | Use |
 |---|---|---|
@@ -108,6 +108,8 @@ Renderer globals:
 - `performance.memory`: JS heap sizes
 - `chrome`: object with no own enumerable keys from `getOwnPropertyNames`
 
+On VS Code 1.151.1 the same diagnostics drill listed several `NodeService` processes and renderer extras `vscode` (object) and `vscodeWindowId` (number). `MonacoEnvironment` and `moltenProcessMemory` were undefined on that page.
+
 `Runtime.evaluate` can read these. A heap snapshot or process command line can contain private paths and tokens; skills should not dump those.
 
-Skill: [`grok-build-diagnostics`](../skills/grok-build-diagnostics/SKILL.md).
+Skill: [`code-diagnostics`](../skills/code-diagnostics/SKILL.md).
