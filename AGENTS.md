@@ -7,7 +7,8 @@ Generic `code-*` skills work on VS Code and Grok Build. Pass `--port` and `--win
 
 | Skill | Use it when |
 |---|---|
-| [`vscode-cdp`](skills/vscode-cdp/SKILL.md) | VS Code CDP must be checked on localhost, usually 9333. No patch. |
+| [`vscode-cdp`](skills/vscode-cdp/SKILL.md) | VS Code CDP must be checked or enabled on localhost, usually 9333. Use `--remote-debugging-port` or `argv.json` `"remote-debugging-port": "9333"`. No patch. |
+| [`code-timeline-recovery`](skills/code-timeline-recovery/SKILL.md) | A file was lost to git reset, delete, or overwrite and local History may still have it. |
 | [`grok-build-cdp`](skills/grok-build-cdp/SKILL.md) | Grok Build CDP is refused or down: `latest`, `inspect`, `patch`, restart, `verify`. |
 | [`code-inventory`](skills/code-inventory/SKILL.md) | After an update, or before a new CDP skill: version, targets, domains, page schema. |
 | [`code-screenshot`](skills/code-screenshot/SKILL.md) | A PNG of a workbench window, or a clipped selector, is needed. |
@@ -21,6 +22,7 @@ Generic `code-*` skills work on VS Code and Grok Build. Pass `--port` and `--win
 | [`grok-build-agent-host`](skills/grok-build-agent-host/SKILL.md) | A Grok Build session must be listed, asked, or read without switching the window. |
 | [`grok-build-inspect`](skills/grok-build-inspect/SKILL.md) | The live Grok Build agent screen must be read without clicking. |
 | [`grok-build-terminal`](skills/grok-build-terminal/SKILL.md) | The Grok Build in-app terminal must be opened, typed into, or clip-screenshotted. |
+| [`view-image`](skills/view-image/SKILL.md) | A local image must be annotated and this agent has no native vision. Use native vision first when it exists. |
 
 Runnable examples: [`examples/`](examples/README.md). CDP surfaces: [`docs/CDP-SURFACES.md`](docs/CDP-SURFACES.md).
 Screencast and diagnostics: [`docs/SCREENCAST.md`](docs/SCREENCAST.md). Security: [`SECURITY.md`](SECURITY.md).

@@ -2,7 +2,7 @@
 
 This repo documents local control surfaces for Code-family desktop editors:
 
-1. Chrome DevTools Protocol on localhost. VS Code usually uses `127.0.0.1:9333` after `--remote-debugging-port`. Grok Build uses `127.0.0.1:9334` after the CDP patch.
+1. Chrome DevTools Protocol on localhost. VS Code usually uses `127.0.0.1:9333` after `--remote-debugging-port` or `argv.json` `"remote-debugging-port": "9333"`. Grok Build uses `127.0.0.1:9334` after the CDP patch.
 2. The Grok Build agent host daemon socket, which the stock app already opens for the signed-in user.
 
 Both are local. Neither has a password. Any process running as the same user can use them.
@@ -10,7 +10,7 @@ Do not forward the CDP port or the daemon socket to another machine, a LAN bind,
 
 ## CDP
 
-Stock VS Code accepts `--remote-debugging-port`. Grok Build / Cursor release builds refuse that flag. The Grok patch edits `resources/app/out/main.js` so a plain launch listens on `127.0.0.1:9334`.
+Stock VS Code accepts `--remote-debugging-port`, including the persistent `argv.json` key `"remote-debugging-port": "9333"`. Grok Build / Cursor release builds refuse that flag. The Grok patch edits `resources/app/out/main.js` so a plain launch listens on `127.0.0.1:9334`.
 
 Once that port is open, a local client can:
 
@@ -101,5 +101,6 @@ CDP can also operate the same UI without asking the agent at all.
 - Read-only drills do not click, type, or send.
 - Send drills use a scratch session.
 - Docs say never to forward the CDP port or the daemon socket.
+- `view-image` POSTs local image bytes to the configured `/v1/chat/completions` URL. Keep that URL on a trusted network.
 
 Patch only machines where local processes are allowed to read and drive the signed-in app.
